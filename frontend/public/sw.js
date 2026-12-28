@@ -63,6 +63,8 @@ self.addEventListener("fetch", (event) => {
           url.pathname.endsWith(".js") ||
           url.pathname.endsWith(".svg") ||
           url.pathname.endsWith(".png") ||
+          url.pathname.endsWith(".jpg") ||
+          url.pathname.endsWith(".woff2") ||
           url.pathname.endsWith(".webmanifest"))
       ) {
         const cache = await caches.open(CACHE);

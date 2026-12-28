@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Image as ImageIcon, Send, X } from "lucide-react";
+import { ArrowLeft, Image as ImageIcon, MessageCircle, Send, X } from "lucide-react";
 import { getConversationById, getConversationMessages, getUserConversations, markConversationAsRead, resolveImageSrc, sendConversationMessage, subscribeToConversation } from "../services/api";
 import { priceLabel } from "../services/format";
 
@@ -29,7 +29,7 @@ export function ChatListPage({ token, user }) {
   if (error) return <div className="view-container"><div className="error">{error}</div></div>;
 
   return (
-    <div className="view-container">
+    <div className="view-container inbox">
       <h2>Mensajes</h2>
       {conversations.length === 0 ? (
         <div className="empty-state">No tienes conversaciones todavía.</div>
@@ -41,11 +41,10 @@ export function ChatListPage({ token, user }) {
             const img = conv.productImageUrl ? resolveImageSrc(conv.productImageUrl) : "";
 
             return (
-                <div
+                <button type="button"
                   key={conv.id}
                   className="chat-row"
                   onClick={() => navigate(`/chats/${conv.id}`, { state: { from: { pathname: location.pathname, search: location.search, hash: location.hash } } })}
-                  style={{ cursor: "pointer" }}
                 >
                 <div
                   className="chat-row-thumb placeholder-img"
@@ -56,7 +55,7 @@ export function ChatListPage({ token, user }) {
                   <p className="chat-row-subtitle">Con: {otherName || "Usuario"}</p>
                   <p className="chat-row-preview">{conv.lastMessage}</p>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -71,7 +70,8 @@ export function ChatDetailPage({ token, user }) {
   const location = useLocation();
   const [messages, setMessages] = useState([]);
   const [convData, setConvData] = useState(null);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(location.state?.draft || "");
+  const [notice, setNotice] = useState("");
   const [images, setImages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -85,6 +85,8 @@ export function ChatDetailPage({ token, user }) {
       setConvData(convJson.conversation);
       setMessages(msgJson.messages || []);
       markConversationAsRead(id, token).catch(() => {});
+    } catch (error) {
+      setNotice(error.message);
     } finally {
       setLoading(false);
     }
@@ -107,15 +109,16 @@ export function ChatDetailPage({ token, user }) {
   }, [token, id]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({ block: "nearest" });
   }, [messages]);
 
   const handleImageSelect = (e) => {
     const files = Array.from(e.target.files);
-    if (images.length + files.length > 5) {
-      alert("Máximo 5 imágenes por mensaje");
-      return;
-    }
+    e.target.value = "";
+    if (images.length + files.length > 5) return setNotice("Máximo 5 imágenes por mensaje.");
+    if (files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024))
+      return setNotice("Selecciona imágenes JPG, PNG o WebP de hasta 5 MB.");
+    setNotice("");
     setImages((prev) => [...prev, ...files]);
   };
 
@@ -129,8 +132,9 @@ export function ChatDetailPage({ token, user }) {
 
   const handleSend = async (e) => {
     e.preventDefault();
-    if (!text.trim() && images.length === 0) return;
+    if (sending || (!text.trim() && images.length === 0)) return;
 
+    setNotice("");
     setSending(true);
     try {
       const data = await sendConversationMessage(id, token, { text, images });
@@ -141,14 +145,14 @@ export function ChatDetailPage({ token, user }) {
       setImages([]);
 
     } catch (err) {
-      alert(err.message);
+      setNotice(err.message);
     } finally {
       setSending(false);
     }
   };
 
   if (loading) return <div className="view-container">Cargando...</div>;
-  if (!convData) return <div className="view-container">Conversación no encontrada</div>;
+  if (!convData) return <div role="alert" className="view-container">{notice || "Conversación no encontrada"}</div>;
 
   const isBuyer = String(convData.buyerId) === String(user?.id);
   const otherName = isBuyer ? convData.sellerName : convData.buyerName;
@@ -158,7 +162,7 @@ export function ChatDetailPage({ token, user }) {
     const pathname = typeof from === "string" ? from : from?.pathname;
     const search = typeof from === "object" && from?.search ? from.search : "";
     const hash = typeof from === "object" && from?.hash ? from.hash : "";
-    const isSafeAppPath = typeof pathname === "string" && pathname.startsWith("/") && pathname !== location.pathname && !pathname.startsWith("/chats/");
+    const isSafeAppPath = /^\/(?:$|explore$|unicorn$|favorites$|profile$|shop\/|chats$|product\/)/.test(pathname);
 
     navigate(isSafeAppPath ? `${pathname}${search}${hash}` : "/chats", { replace: true });
   };
@@ -167,15 +171,14 @@ export function ChatDetailPage({ token, user }) {
     <div className="chat-page">
       <main className="chat-main">
         <div className="chat-inline-head">
-          <button className="chat-back-btn" onClick={handleBack} type="button">
-            ←
+          <button className="chat-back-btn" onClick={handleBack} type="button" aria-label="Volver">
+            <ArrowLeft size={20}/>
           </button>
           <div className="chat-header-info">
-            <h1>{convData.productTitle}</h1>
-            <p>Chat con {otherName}</p>
+            <h1>{otherName}</h1>
           </div>
-          <button className="chat-more-btn" type="button" aria-label="Opciones del chat">
-            ⋯
+          <button className="chat-more-btn" type="button" aria-label="Todos los mensajes" title="Todos los mensajes" onClick={() => navigate("/chats")}>
+            <MessageCircle size={19}/>
           </button>
         </div>
 
@@ -224,24 +227,29 @@ export function ChatDetailPage({ token, user }) {
         </div>
       </main>
 
-      <div className="chat-composer">
+      <form className="chat-composer" onSubmit={handleSend}>
+        {notice && <span className="chat-notice" role="alert">{notice}</span>}
+        {images.length > 0 && <div className="chat-files">{images.map((image, index) => (
+          <button type="button" key={index} disabled={sending} onClick={() => removeImage(index)} aria-label={"Quitar " + image.name}>
+            <span>{image.name}</span><X size={15}/>
+          </button>
+        ))}</div>}
         <input type="file" multiple accept="image/jpeg,image/png,image/webp" ref={fileInputRef} style={{ display: "none" }} onChange={handleImageSelect} />
-        <button className="chat-attach-btn" type="button" onClick={() => fileInputRef.current?.click()}>
+        <button className="chat-attach-btn" type="button" aria-label="Adjuntar fotos" disabled={sending} onClick={() => fileInputRef.current?.click()}>
           <ImageIcon size={18} />
         </button>
         <input
           type="text"
           placeholder="Escribe un mensaje..."
+          aria-label="Mensaje"
+          disabled={sending}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleSend(e);
-          }}
         />
-        <button className="chat-send-btn" onClick={handleSend} disabled={sending || (!text.trim() && images.length === 0)} type="button">
+        <button className="chat-send-btn" aria-label="Enviar mensaje" disabled={sending || (!text.trim() && images.length === 0)} type="submit">
           <Send size={18} />
         </button>
-      </div>
+      </form>
 
       {previewImage ? (
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.9)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPreviewImage(null)}>

@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BarChart3, Brush, Camera, Crown, Fingerprint, LogOut, Save, Store as StoreIcon, Trash2, Pencil, X } from "lucide-react";
+import { BarChart3, Brush, Camera, Crown, Heart, LogOut, Package, Save, Store as StoreIcon, Trash2, Pencil, X } from "lucide-react";
 import { deleteProduct, fetchMyProfile, resolveImageSrc, updateMyProfile, updateProduct, uploadStoreMedia } from "../services/api";
 import { euroToFcfa, fcfaToEuro, priceLabel } from "../services/format";
 
-export default function ProfilePage({ user, myProducts, token, refreshData, onLogout, onRegisterPasskey, passkeyMessage }) {
+export default function ProfilePage({ user, myProducts, token, refreshData, onLogout }) {
   const navigate = useNavigate();
   const list = Array.isArray(myProducts) ? myProducts : [];
   const storeActive = user?.storeSubscriptionStatus === "active";
@@ -289,7 +289,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
           <div className="pf-name">{profile.name || "Usuario"}</div>
           <div className="pf-email">{profile.email || ""}</div>
         </div>
-        <button className="pf-edit" type="button" onClick={openProfileEdit}>
+        <button className="pf-edit" type="button" onClick={openProfileEdit} aria-label="Editar perfil">
           <Pencil size={18} />
         </button>
       </div>
@@ -329,21 +329,19 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
           <StoreIcon size={18} />
           Mi tienda
         </button>
-        <button className="pf-action" type="button" onClick={openProfileEdit}>
-          <Brush size={18} />
-          Editar perfil
+        <button className="pf-action" type="button" onClick={() => navigate("/inventory")}>
+          <Package size={18} />
+          Inventario
         </button>
-        <button className="pf-action" type="button" onClick={onRegisterPasskey}>
-          <Fingerprint size={18} />
-          Activar huella
+        <button className="pf-action" type="button" onClick={() => navigate("/favorites")}>
+          <Heart size={18} />
+          Favoritos
         </button>
         <button className="pf-action danger" type="button" onClick={onLogout}>
           <LogOut size={18} />
           Cerrar sesión
         </button>
       </div>
-
-      {passkeyMessage ? <div className="pf-note">{passkeyMessage}</div> : null}
 
       <div className="pf-section">
         <div className="pf-section-head">

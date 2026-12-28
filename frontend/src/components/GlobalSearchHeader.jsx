@@ -1,308 +1,95 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { LayoutGrid, Search, X, Clock, ArrowRight } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { ArrowUpRight, ChevronDown, Clock, Compass, Heart, MapPin, MessageCircle, Plus, Search, ShoppingBag, Store, UserRound, X } from "lucide-react";
 import { resolveImageSrc } from "../services/api";
 import { priceLabel } from "../services/format";
+import { matchesProduct } from "../services/catalog";
 
-export default function GlobalSearchHeader({ search, setSearch, products, categories, setActiveCategory }) {
+export default function GlobalSearchHeader({ search, setSearch, products, resetCatalog, city, changeCity, cities, user, openAuth, savedCount }) {
   const [open, setOpen] = useState(false);
-  const [catsOpen, setCatsOpen] = useState(false);
-  const [query, setQuery] = useState(search || "");
+  const [query, setQuery] = useState(search);
   const [history, setHistory] = useState(() => {
     try {
-      const saved = localStorage.getItem("mq_search_history");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+      const entries = JSON.parse(localStorage.getItem("mq_search_history"));
+      return Array.isArray(entries) ? entries.filter(item => typeof item === "string").slice(0, 6) : [];
+    } catch { return []; }
   });
-
-  const wrapRef = useRef(null);
   const inputRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
-    setQuery(search || "");
-  }, [search]);
-
+    setOpen(false);
+    setQuery(search);
+  }, [search, location.key]);
   useEffect(() => {
-    try {
-      localStorage.setItem("mq_search_history", JSON.stringify(history));
-    } catch {
-      undefined;
-    }
+    try { localStorage.setItem("mq_search_history", JSON.stringify(history)); } catch {}
   }, [history]);
 
-  useEffect(() => {
-    const el0 = wrapRef.current;
-    if (!el0 || typeof ResizeObserver === "undefined") return undefined;
-    const el = el0.closest(".st-header") || el0;
-    const apply = () => {
-      try {
-        document.documentElement.style.setProperty("--gs-height", `${el.offsetHeight}px`);
-      } catch {
-        undefined;
-      }
-    };
-    apply();
-    const ro = new ResizeObserver(apply);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setCatsOpen(false);
-      }
-    };
-    if (open || catsOpen) window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, catsOpen]);
-
-  const suggestions = useMemo(() => {
-    const term = String(query || "").trim().toLowerCase();
-    if (!term || !Array.isArray(products)) return [];
-    return products
-      .filter((p) => String(p?.title || "").toLowerCase().includes(term) || String(p?.category || "").toLowerCase().includes(term))
-      .slice(0, 6);
-  }, [query, products]);
-
-  const clearHistory = () => setHistory([]);
-
-  const commitSearch = (term) => {
-    const trimmed = String(term || "").trim();
-    if (!trimmed) return;
-    setHistory((prev) => {
-      const filtered = prev.filter((h) => h.toLowerCase() !== trimmed.toLowerCase());
-      return [trimmed, ...filtered].slice(0, 6);
-    });
-    setSearch(trimmed);
+  const suggestions = query.trim()
+    ? products.filter(p => matchesProduct(p, query)).slice(0, 5)
+    : [];
+  const submit = (value) => {
+    const term = value.trim();
+    if (term) setHistory(old => [term, ...old.filter(item => item.toLowerCase() !== term.toLowerCase())].slice(0, 6));
     setOpen(false);
+    inputRef.current?.blur();
+    resetCatalog();
+    setSearch(term);
     navigate("/explore");
   };
-
-  const goCategory = (cat) => {
-    if (!setActiveCategory) return;
-    if (!cat) setActiveCategory("");
-    else setActiveCategory(cat);
-    setCatsOpen(false);
-    setOpen(false);
-    navigate("/explore");
-  };
-
-  const catsList = useMemo(() => {
-    if (!Array.isArray(categories)) return [];
-    return categories;
-  }, [categories]);
-
-  const hasQuery = Boolean(String(query || "").trim());
-  const showSuggestions = open && (hasQuery || history.length > 0);
-
   return (
-    <>
-      <div className="gs-header-wrap" ref={wrapRef}>
-        <form
-          className="gs-search-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            commitSearch(query);
-          }}
-        >
-          <div className="gs-search-field">
-            <Search size={18} className="gs-search-icon" />
-            <input
-              ref={inputRef}
-              className="gs-search-input"
-              type="search"
-              placeholder="Buscar en MAQUETI"
-              value={query}
-              onChange={(e) => {
-                const next = e.target.value;
-                setQuery(next);
-                setSearch(next);
-              }}
-              onFocus={() => setOpen(true)}
-            />
-            {catsList.length ? (
-              <button
-                type="button"
-                className="gs-cat-btn"
-                aria-label="Categorías"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setCatsOpen(true);
-                  setOpen(false);
-                }}
-              >
-                <LayoutGrid size={18} />
-              </button>
-            ) : null}
-            {query ? (
-              <button
-                type="button"
-                className="gs-clear-btn"
-                onClick={() => {
-                  setQuery("");
-                  setSearch("");
-                  try {
-                    inputRef.current?.focus();
-                  } catch {
-                    undefined;
-                  }
-                }}
-              >
-                <X size={16} />
-              </button>
-            ) : null}
-          </div>
+    <header className="market-bar">
+      <div className="market-width market-header">
+        <Link className="wordmark" to="/" aria-label="MAQUETI, inicio" onClick={resetCatalog}>
+          <span aria-hidden="true"><ShoppingBag size={38} strokeWidth={2.2} /><b>M</b></span>MAQUETI
+        </Link>
+        <label className="market-city">
+          {city ? <MapPin size={17} /> : <span className="gq-flag" aria-hidden="true">🇬🇶</span>}
+          <span>{city || "Guinea Ecuatorial"}</span><ChevronDown size={15} />
+          <select aria-label="Ubicación" value={city} onChange={event => changeCity(event.target.value)}>
+            <option value="">Guinea Ecuatorial</option>
+            {cities.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <form className="market-search" role="search" onSubmit={event => {event.preventDefault(); submit(query);}}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+          onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); inputRef.current.focus(); setOpen(false); } }}>
+          <input ref={inputRef} value={query} type="search" placeholder="Buscar en MAQUETI" aria-label="Buscar en MAQUETI"
+            onChange={event => {setOpen(true); setQuery(event.target.value);}} onFocus={() => setOpen(true)} />
+          {query && <button className="icon-action" type="button" aria-label="Borrar búsqueda" onClick={() => {
+            setSearch(""); setQuery(""); inputRef.current.focus();
+          }}><X size={18}/></button>}
+          <button type="submit" className="search-go" aria-label="Buscar"><Search size={20}/></button>
+          {open && (query.trim() || history.length > 0) ? (
+            <div className="search-results" onMouseDown={event => event.preventDefault()}>
+              {query.trim() ? <>
+                {suggestions.map(p => <Link key={p.id} to={"/product/" + p.id} state={{ from: {pathname: location.pathname} }}>
+                  {p.imageUrl && <img src={resolveImageSrc(p.imageUrl)} alt="" />}
+                  <span>{p.title}<small>{priceLabel(p.price)}</small></span><ArrowUpRight size={17}/>
+                </Link>)}
+                <button type="submit"><Search size={17}/><span>Buscar “{query}”</span></button>
+              </> : <>
+                <div><strong>Últimas búsquedas</strong><button type="button" onClick={() => setHistory([])}>Borrar historial</button></div>
+                {history.map(term => <button key={term} type="button" onClick={() => submit(term)}><Clock size={17}/><span>{term}</span></button>)}
+              </>}
+            </div>
+          ) : null}
         </form>
+        <nav className="market-links" aria-label="Accesos rápidos">
+          <button className="icon-action desktop-link" title="Publicar producto" aria-label="Publicar"
+            onClick={() => user ? navigate("/add") : openAuth("Inicia sesión para publicar tu producto.", "/add")}><Plus /></button>
+          <NavLink className="icon-action desktop-link" to="/explore" title="Explorar" aria-label="Explorar"><Compass /></NavLink>
+          <NavLink className="icon-action" to="/stores" title="Tiendas" aria-label="Tiendas"><Store /></NavLink>
+          <NavLink className="icon-action" to="/favorites" title="Favoritos" aria-label={"Favoritos, " + savedCount}>
+            <Heart />{savedCount > 0 && <i>{savedCount}</i>}
+          </NavLink>
+          <button className="icon-action desktop-link" title="Mensajes" aria-label="Mensajes" onClick={() => user ? navigate("/chats") : openAuth("Inicia sesión para ver tus mensajes.", "/chats")}><MessageCircle /></button>
+          <button className="market-primary desktop-link" onClick={() => user ? navigate("/profile") : openAuth("Accede a tu cuenta de MAQUETI.")}>
+            <UserRound size={18}/>{user ? "Mi perfil" : "Entrar"}
+          </button>
+        </nav>
       </div>
-
-      <AnimatePresence>
-        {showSuggestions ? (
-          <>
-            <motion.button
-              type="button"
-              className="gs-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              onClick={() => setOpen(false)}
-            />
-            <motion.div
-              className="gs-suggest-wrap"
-              initial={{ opacity: 0, y: -8, scale: 0.99 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.99 }}
-              transition={{ duration: 0.18 }}
-            >
-              {hasQuery ? (
-                suggestions.length ? (
-                  <div className="gs-section">
-                    <div className="gs-section-head">
-                      <h4 className="gs-section-title">Sugerencias</h4>
-                      <button type="button" className="gs-text-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => commitSearch(query)}>
-                        Ver resultados
-                        <ArrowRight size={14} className="gs-sug-arrow" />
-                      </button>
-                    </div>
-                    <ul className="gs-suggestions-list">
-                      {suggestions.map((p) => (
-                        <li
-                          key={p.id}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setOpen(false);
-                            navigate(`/product/${p.id}`, {
-                              state: { from: { pathname: location.pathname, search: location.search, hash: location.hash } },
-                            });
-                          }}
-                        >
-                          <div
-                            className="gs-sug-thumb"
-                            style={
-                              p.imageUrl
-                                ? { backgroundImage: `url(${resolveImageSrc(p.imageUrl)})`, backgroundSize: "cover", backgroundPosition: "center" }
-                                : undefined
-                            }
-                          />
-                          <div className="gs-sug-main">
-                            <div className="gs-sug-title">{p.title}</div>
-                            <div className="gs-sug-sub">{priceLabel(p.price)}</div>
-                          </div>
-                          <ArrowRight size={14} className="gs-sug-arrow" />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : (
-                  <div className="gs-empty">Sin sugerencias. Pulsa Enter para buscar.</div>
-                )
-              ) : (
-                <div className="gs-section">
-                  <div className="gs-section-head">
-                    <h4 className="gs-section-title">Recientes</h4>
-                    <button type="button" className="gs-text-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => clearHistory()}>
-                      Borrar
-                    </button>
-                  </div>
-                  <ul className="gs-history-list">
-                    {history.map((h) => (
-                      <li
-                        key={h}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setQuery(h);
-                          setSearch(h);
-                          commitSearch(h);
-                        }}
-                      >
-                        <Clock size={16} className="gs-hist-icon" />
-                        <span>{h}</span>
-                        <button type="button" className="gs-hist-del" onMouseDown={(e) => e.preventDefault()} onClick={(e) => {
-                          e.stopPropagation();
-                          setHistory((prev) => prev.filter((x) => x !== h));
-                        }}>
-                          <X size={14} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </motion.div>
-          </>
-        ) : null}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {catsOpen ? (
-          <>
-            <motion.button
-              type="button"
-              className="gs-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              onClick={() => setCatsOpen(false)}
-            />
-            <motion.div
-              className="gs-cat-drawer"
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ duration: 0.22, ease: [0.2, 0.9, 0.2, 1] }}
-              role="dialog"
-              aria-label="Categorías"
-            >
-              <div className="gs-cat-head">
-                <div className="gs-cat-title">Categorías</div>
-                <button type="button" className="gs-cat-close" onClick={() => setCatsOpen(false)} aria-label="Cerrar">
-                  <X size={18} />
-                </button>
-              </div>
-              <div className="gs-cat-scroll">
-                <button type="button" className="gs-cat-item" onClick={() => goCategory("")}>
-                  Ver todo
-                  <ArrowRight size={16} className="gs-cat-arrow" />
-                </button>
-                {catsList.map((c) => (
-                  <button key={c} type="button" className="gs-cat-item" onClick={() => goCategory(c)}>
-                    {c}
-                    <ArrowRight size={16} className="gs-cat-arrow" />
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          </>
-        ) : null}
-      </AnimatePresence>
-    </>
+    </header>
   );
 }

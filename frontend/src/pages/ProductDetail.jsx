@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { createOrGetConversation, fetchProductById, fetchPublicProfileById, getCurrentProfile, resolveImageSrc } from "../services/api";
+import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Heart, ImageOff, MapPin, MessageCircle, Share2, Tag, X } from "lucide-react";
+import { createOrGetConversation, fetchProductById, fetchPublicProfileById, resolveImageSrc } from "../services/api";
 import { priceLabel } from "../services/format";
 
 const normalizeSellerName = (value) => {
@@ -29,7 +30,7 @@ const fetchSellerNameByUserId = async (userId) => {
   }
 };
 
-export default function ProductDetailPage({ products, toggleFavorite, favorites, onRequireAuth }) {
+export default function ProductDetailPage({ user, scrollPositions, products, toggleFavorite, favorites, onRequireAuth }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -39,6 +40,9 @@ export default function ProductDetailPage({ products, toggleFavorite, favorites,
   const [error, setError] = useState("");
   const [contactMessage, setContactMessage] = useState("");
   const [activeImage, setActiveImage] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [shareStatus, setShareStatus] = useState("");
+  const zoom = useRef(null);
 
   useEffect(() => {
     if (productFromList) {
@@ -93,134 +97,112 @@ export default function ProductDetailPage({ products, toggleFavorite, favorites,
 
   useEffect(() => {
     setActiveImage(0);
+    setShareStatus("");
+    setContactMessage("");
   }, [product?.id]);
 
-  const handleContactSeller = async () => {
+  const handleContactSeller = async (offer = false) => {
+    if (!user) return onRequireAuth();
+    if (sending) return;
     setContactMessage("");
+    setSending(true);
     try {
-      if (!(await getCurrentProfile())) {
-        onRequireAuth?.();
-        return;
-      }
       const data = await createOrGetConversation(product.id);
-      navigate(`/chats/${data.conversation.id}`);
+      navigate("/chats/" + data.conversation.id, {
+        state: { from: location.pathname, draft: offer ? "Hola, ¿aceptarías una oferta por " + product.title + "?" : "" }
+      });
     } catch (e) {
       setContactMessage(e?.message || "No se pudo contactar con el vendedor");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const share = async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: product.title, url: window.location.href });
+      else {
+        await navigator.clipboard.writeText(window.location.href);
+        setShareStatus("Enlace copiado");
+      }
+    } catch (e) {
+      if (e.name !== "AbortError") setShareStatus("No se pudo compartir el enlace.");
     }
   };
 
   const handleBack = () => {
     const from = location.state?.from;
-    const pathname = typeof from === "string" ? from : from?.pathname;
-    const search = typeof from === "object" && from?.search ? from.search : "";
-    const hash = typeof from === "object" && from?.hash ? from.hash : "";
-    const isSafeAppPath = typeof pathname === "string" && pathname.startsWith("/") && pathname !== location.pathname && !pathname.startsWith("/product/");
-
-    navigate(isSafeAppPath ? `${pathname}${search}${hash}` : "/", { replace: true });
+    const path = typeof from === "string" ? from : from?.pathname;
+    const target = /^\/(?:$|explore$|unicorn$|favorites$|profile$|stores?$|shop\/|chats(?:\/|$))/.test(path) ? path : "/";
+    navigate({pathname: target, search: from?.search, hash: from?.hash}, {
+      replace: true, state: { restoreScroll: scrollPositions.current.get(target) || 0 }
+    });
   };
-
+  const move = step => setActiveImage(i => (i + step + images.length) % images.length);
+  const galleryButtons = images.length > 1 && <>
+    <button className="icon-action previous" onClick={() => move(-1)} aria-label="Foto anterior"><ChevronLeft/></button>
+    <button className="icon-action next" onClick={() => move(1)} aria-label="Foto siguiente"><ChevronRight/></button>
+    <small>{activeImage + 1} / {images.length}</small>
+  </>;
+  const own = user && String(user.id) === String(product?.userId);
   return (
-    <div className="pd-page">
-      <main className="pd-main">
-        <div className="pd-inline-nav">
-          <button className="pd-back-btn" onClick={handleBack} type="button">
-            ← Volver
+    <main className="market-width product-page">
+      <div className="market-heading">
+        <button className="market-more" onClick={handleBack}><ArrowLeft size={18}/> Volver</button>
+        {product && <div>
+          <span role="status">{shareStatus}</span>
+          <button className="icon-action" onClick={share} aria-label="Compartir" title="Compartir"><Share2 size={20}/></button>
+          <button className="icon-action" onClick={() => toggleFavorite(product.id)} aria-pressed={isFav}
+            aria-label={isFav ? "Quitar de favoritos" : "Guardar en favoritos"} title={isFav ? "Quitar de favoritos" : "Guardar en favoritos"}>
+            <Heart size={21} fill={isFav ? "currentColor" : "none"}/>
           </button>
-        </div>
-
-        {loading ? (
-          <div className="pd-state-card">
-            <h3>Cargando producto...</h3>
-          </div>
-        ) : error ? (
-          <div className="pd-state-card">
-            <h3>Error</h3>
-            <p>{error}</p>
-          </div>
-        ) : product ? (
-          <div className="pd-grid">
-            <section className="pd-gallery-card">
-              <div className="pd-gallery-badge">Publicado por {sellerDisplayName}</div>
-              <img src={resolveImageSrc(images[activeImage] || product.imageUrl)} alt={product.title} className="pd-main-image" />
-              {images.length > 1 ? (
-                <div className="pd-thumbs" role="list">
-                  {images.map((src, idx) => (
-                    <button
-                      key={`${src}_${idx}`}
-                      className={`pd-thumb ${idx === activeImage ? "active" : ""}`}
-                      type="button"
-                      onClick={() => setActiveImage(idx)}
-                      style={{ backgroundImage: `url(${resolveImageSrc(src)})` }}
-                      aria-label={`Foto ${idx + 1}`}
-                    />
-                  ))}
-                </div>
-              ) : null}
-            </section>
-
-            <section className="pd-info-card">
-              <p className="pd-category">
-                {product.category ? (product.subcategory ? `${product.category} > ${product.subcategory}` : product.category) : "General"}
-              </p>
-              <h2>{product.title}</h2>
-              <div className="pd-price">{priceLabel(product.price)}</div>
-
-              <div className="pd-meta">
-                <span>📍 {product.location || "Sin ubicación"}</span>
-                <span>🏷 {product.condition || "Disponible"}</span>
-                <span>⚡ Chat directo</span>
-              </div>
-
-              <p className="pd-description">{product.description || "Sin descripción"}</p>
-
-              <div className="pd-trust-row">
-                <div>
-                  <strong>Compra con calma</strong>
-                  <span>Habla, negocia y revisa el producto antes de cerrar el trato.</span>
-                </div>
-                <div>
-                  <strong>Oferta rápida</strong>
-                  <span>Pregunta disponibilidad y acuerda entrega desde el chat.</span>
-                </div>
-              </div>
-
-              <div className="pd-seller-box">
-                <div className="pd-seller-avatar">{sellerInitials}</div>
-                <div>
-                  <h4>{sellerDisplayName}</h4>
-                  <p>Vendedor activo en MAQUETI</p>
-                </div>
-                <button type="button" onClick={handleContactSeller}>Contactar</button>
-              </div>
-
-              <div className="pd-actions">
-                <button className="pd-chat-btn" onClick={handleContactSeller} type="button">
-                  💬 Hablar con el vendedor
-                </button>
-                <button className="pd-buy-btn" type="button" onClick={handleContactSeller}>
-                  Hacer oferta
-                </button>
-              </div>
-
-              <div className="pd-actions">
-                <button
-                  className={`pd-fav-btn ${isFav ? "active" : ""}`}
-                  onClick={() => toggleFavorite(product.id)}
-                  type="button"
-                >
-                  {isFav ? "❤ Guardado" : "♡ Guardar"}
-                </button>
-              </div>
-
-              {contactMessage ? (
-                <div className="pd-state-card" style={{ marginTop: "16px" }}>
-                  <p>{contactMessage}</p>
-                </div>
-              ) : null}
-            </section>
-          </div>
-        ) : null}
-      </main>
-    </div>
+        </div>}
+      </div>
+      {loading ? <div className="market-empty">Cargando producto…</div> : error || !product ?
+        <div className="market-empty">{error || "No se ha encontrado el producto."}</div> :
+        <div className="product-layout">
+          <section aria-label="Fotos">
+            <div className="photo-viewer">
+              {images.length ? <button className="zoom-action" onClick={() => zoom.current.showModal()} aria-label="Ampliar foto">
+                <img src={resolveImageSrc(images[activeImage])} alt={product.title}/><Expand size={18}/>
+              </button> : <ImageOff size={40}/>}
+              {galleryButtons}
+            </div>
+            {images.length > 1 && <div className="product-thumbnails">
+              {images.map((src, index) => <button key={index} aria-label={"Foto " + (index + 1)}
+                aria-pressed={index === activeImage} onClick={() => setActiveImage(index)}>
+                <img src={resolveImageSrc(src)} alt=""/>
+              </button>)}
+            </div>}
+            <dialog ref={zoom} className="photo-zoom" aria-label="Foto ampliada" onClick={e => { if (e.target === zoom.current) zoom.current.close(); }}
+              onKeyDown={e => { if (e.key === "ArrowLeft") move(-1); if (e.key === "ArrowRight") move(1); }}>
+              <img src={resolveImageSrc(images[activeImage])} alt={product.title}/>
+              <button className="icon-action close-zoom" onClick={() => zoom.current.close()} aria-label="Cerrar"><X/></button>
+              {galleryButtons}
+            </dialog>
+          </section>
+          <section className="product-summary">
+            <p>{[product.category, product.subcategory].filter(Boolean).join(" / ")}</p>
+            <h1>{product.title}</h1>
+            <strong>{priceLabel(product.price)}</strong>
+            <div className="product-tags">
+              {product.location && <span><MapPin size={16}/> {product.location}</span>}
+              {product.condition && <span><Tag size={16}/> {product.condition}</span>}
+              {product.stock != null && <span>{product.stock === 0 ? "Agotado" : product.stock + " en stock"}</span>}
+            </div>
+            {product.description && <p className="product-description">{product.description}</p>}
+            <div className="product-seller">
+              {product.sellerAvatarUrl ? <img src={resolveImageSrc(product.sellerAvatarUrl)} alt=""/> : <b>{sellerInitials}</b>}
+              <div><small>Publicado por</small><strong>{sellerDisplayName}</strong></div>
+            </div>
+            {own ? <button className="market-primary" onClick={() => navigate("/profile")}>Gestionar mis productos</button> :
+              <div className="product-contact">
+                <button className="market-primary" disabled={sending} onClick={() => handleContactSeller()}><MessageCircle size={19}/>Chatear</button>
+                <button className="offer" disabled={sending} onClick={() => handleContactSeller(true)}>Hacer oferta</button>
+              </div>}
+            {contactMessage && <p role="alert">{contactMessage}</p>}
+          </section>
+        </div>}
+    </main>
   );
 }

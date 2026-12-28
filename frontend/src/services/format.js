@@ -1,4 +1,4 @@
-const fcfaFormatter = new Intl.NumberFormat("es-GQ", { maximumFractionDigits: 0 });
+const fcfaFormatter = new Intl.NumberFormat("es-GQ", { maximumFractionDigits: 0, useGrouping: "always" });
 // Product prices stay stored in EUR for compatibility; the interface uses XAF.
 export const EUR_TO_XAF = 655.957;
 
