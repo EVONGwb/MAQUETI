@@ -5,22 +5,16 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import App from "./App.jsx";
 import "./styles/global.css";
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "TU_CLIENT_ID_AQUI";
-
-if (typeof window !== "undefined") {
-  window.__MAQUETI_GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;
-  window.__MAQUETI_ORIGIN = window.location.origin;
-  console.log("MAQUETI Google Client ID:", GOOGLE_CLIENT_ID);
-  console.log("MAQUETI Origin:", window.location.origin);
-}
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+const app = (
+  <BrowserRouter>
+    <App />
+  </BrowserRouter>
+);
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </GoogleOAuthProvider>
+    {GOOGLE_CLIENT_ID ? <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>{app}</GoogleOAuthProvider> : app}
   </React.StrictMode>
 ); 
 

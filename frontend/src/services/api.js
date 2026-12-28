@@ -1,566 +1,537 @@
-export const getApiUrl = () => {
-  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-  if (typeof window !== "undefined" && window.location.hostname === "localhost") return "https://maqueti.onrender.com";
-  return "https://maqueti.onrender.com";
-};
+import { requireSupabase } from "./supabase";
 
-export const parseJsonResponse = async (res) => {
-  const ct = (res.headers.get("content-type") || "").toLowerCase();
-  if (ct.includes("application/json")) {
-    try {
-      return await res.json();
-    } catch {
-      return null;
-    }
+const now = () => Date.now();
+const fail = (error, fallback = "No se pudo completar la operación") => {
+  if (!error) return;
+  const err = new Error(error.message || fallback);
+  err.code = error.code;
+  err.status = error.status;
+  if (String(error.message || "").includes("product_limit_reached")) {
+    err.code = "PRODUCT_LIMIT_REACHED";
+    err.status = 403;
   }
-  const bodyText = await res.text();
-  const err = new Error(`Respuesta inesperada del servidor (HTTP ${res.status})`);
-  err.nonJson = true;
-  err.bodyText = bodyText;
+  if (String(error.message || "").includes("store_subscription_required")) {
+    err.code = "STORE_SUBSCRIPTION_LOCKED";
+    err.status = 403;
+  }
   throw err;
 };
+const mapProfile = (row) => row ? ({
+  id: row.id, email: row.email, name: row.name, isAdmin: Boolean(row.is_admin), status: row.status || "active",
+  storeSubscriptionStatus: row.store_subscription_status || "none", storePlan: row.store_plan || null,
+  storeSubscriptionEndsAt: row.store_subscription_ends_at ?? null, storePaymentsUnlocked: Boolean(row.store_payments_unlocked),
+  avatarUrl: row.avatar_url || null, bannerUrl: row.banner_url || null, themeColor: row.theme_color || null,
+}) : null;
+const mapProduct = (row, seller) => ({
+  id: row.id, title: row.title, price: Number(row.price || 0), userId: row.user_id, description: row.description || "",
+  condition: row.condition || "Como nuevo", category: row.category || "Otros", subcategory: row.subcategory || null,
+  location: row.location || "", imageUrl: row.image_url || row.image_urls?.[0] || "",
+  imageUrls: Array.isArray(row.image_urls) ? row.image_urls : (row.image_url ? [row.image_url] : []),
+  stock: row.stock, sku: row.sku || null, status: row.status || "published", isPromoted: Boolean(row.is_promoted),
+  promotionType: row.promotion_type || null, promotionStart: row.promotion_start || null,
+  promotionEnd: row.promotion_end || null, paymentStatus: row.payment_status || null, createdAt: row.created_at,
+  sellerName: seller?.name || null, sellerAvatarUrl: seller?.avatar_url || null,
+});
+const mapStore = (row) => row ? ({
+  id: row.id, ownerId: row.owner_id, slug: row.slug, name: row.name, tagline: row.tagline || "",
+  description: row.description || "", welcomeMessage: row.welcome_message || "", announcement: row.announcement || "",
+  logoUrl: row.logo_url || "", bannerUrl: row.banner_url || "", themePrimary: row.theme_primary || "#2563eb",
+  themeAccent: row.theme_accent || "#0f172a", themeBackground: row.theme_background || "#ffffff",
+  layoutStyle: row.layout_style || "boutique", instagramUrl: row.instagram_url || "", whatsappUrl: row.whatsapp_url || "",
+  status: row.status || "active", createdAt: row.created_at, updatedAt: row.updated_at,
+}) : null;
+const mapConversation = (row, product, buyer, seller) => ({
+  id: row.id, productId: row.product_id, buyerId: row.buyer_id, sellerId: row.seller_id,
+  lastMessage: row.last_message || "", lastMessageAt: row.last_message_at, status: row.status || "open",
+  createdAt: row.created_at, updatedAt: row.updated_at, productTitle: product?.title || "Producto eliminado",
+  productImageUrl: product?.image_url || product?.image_urls?.[0] || "", productPrice: product?.price ?? null,
+  buyerName: buyer?.name || "Usuario", sellerName: seller?.name || "Usuario",
+});
+const mapPromotion = (row) => ({
+  id: row.id, productId: row.product_id, userId: row.user_id, promotionType: row.promotion_type, category: row.category,
+  searchQuery: row.search_query, durationHours: row.duration_hours, priceCents: row.price_cents, currency: row.currency,
+  status: row.status, paymentStatus: row.payment_status, startsAt: row.starts_at, endsAt: row.ends_at,
+  notes: row.notes, createdAt: row.created_at, updatedAt: row.updated_at,
+});
+const mapAd = (row) => ({
+  id: row.id, name: row.name, status: row.status, placement: row.placement, startsAt: row.starts_at,
+  endsAt: row.ends_at, targeting: row.targeting, creative: row.creative, createdAt: row.created_at, updatedAt: row.updated_at,
+});
+const mapMessage = async (row) => {
+  const client = requireSupabase();
+  const images = await Promise.all((row.images || []).map(async (src) => {
+    if (!String(src).startsWith("storage://")) return src;
+    const [bucket, ...parts] = String(src).replace("storage://", "").split("/");
+    const { data } = await client.storage.from(bucket).createSignedUrl(parts.join("/"), 60 * 60 * 24 * 30);
+    return data?.signedUrl || "";
+  }));
+  return { id: row.id, conversationId: row.conversation_id, senderId: row.sender_id, text: row.text || "",
+    images: images.filter(Boolean), readBy: row.read_by || [], createdAt: row.created_at, updatedAt: row.updated_at };
+};
 
+export const getApiUrl = () => import.meta.env.VITE_LEGACY_MEDIA_URL || "";
+export const parseJsonResponse = async (res) => {
+  if ((res.headers.get("content-type") || "").toLowerCase().includes("application/json")) return res.json();
+  const error = new Error(`Respuesta inesperada del servidor (HTTP ${res.status})`);
+  error.nonJson = true;
+  throw error;
+};
 export const resolveImageSrc = (imageUrl) => {
-  const url =
-    Array.isArray(imageUrl) ? (typeof imageUrl[0] === "string" ? imageUrl[0] : "") : typeof imageUrl === "string" ? imageUrl : "";
-  if (!url) return "https://via.placeholder.com/600x400?text=MAQUETI";
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  return `${getApiUrl()}${url}`;
+  const url = Array.isArray(imageUrl) ? imageUrl[0] : imageUrl;
+  if (typeof url !== "string" || !url) return "https://placehold.co/600x400?text=MAQUETI";
+  if (/^https?:\/\//i.test(url)) return url;
+  const legacyMediaUrl = import.meta.env.VITE_LEGACY_MEDIA_URL;
+  return legacyMediaUrl ? `${legacyMediaUrl.replace(/\/$/, "")}${url.startsWith("/") ? url : `/${url}`}` : "https://placehold.co/600x400?text=MAQUETI";
+};
+
+export const getCurrentProfile = async () => {
+  const client = requireSupabase();
+  const { data: { user }, error } = await client.auth.getUser();
+  fail(error, "No se pudo validar la sesión");
+  if (!user) return null;
+  const { data, error: profileError } = await client.from("profiles").select("*").eq("auth_user_id", user.id).maybeSingle();
+  fail(profileError, "No se pudo cargar el perfil");
+  return data ? { ...mapProfile(data), authUserId: user.id } : null;
+};
+const currentProfileId = async () => {
+  const user = await getCurrentProfile();
+  if (!user?.id) throw new Error("Verifica tu correo para activar el perfil migrado.");
+  return user.id;
+};
+const profilesById = async (ids) => {
+  const uniqueIds = [...new Set((ids || []).filter((id) => id !== undefined && id !== null).map(Number))];
+  if (!uniqueIds.length) return new Map();
+  const { data, error } = await requireSupabase().from("public_profiles").select("id,name,avatar_url").in("id", uniqueIds);
+  fail(error, "No se pudieron cargar los vendedores");
+  return new Map((data || []).map((row) => [String(row.id), row]));
+};
+const productsWithSellers = async (rows) => {
+  const sellers = await profilesById((rows || []).map((row) => row.user_id));
+  return (rows || []).map((row) => mapProduct(row, sellers.get(String(row.user_id))));
+};
+const getProductsForUser = async (userId, includeAllStatuses = false) => {
+  let query = requireSupabase().from("products").select("*").eq("user_id", userId).order("created_at", { ascending: false });
+  if (!includeAllStatuses) query = query.eq("status", "published");
+  const { data, error } = await query;
+  fail(error, "No se pudieron cargar los productos");
+  return productsWithSellers(data || []);
 };
 
 export const fetchProducts = async () => {
-  const res = await fetch(`${getApiUrl()}/api/products`);
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando productos: ${res.status}`);
-  return data;
+  const { data, error } = await requireSupabase().from("products").select("*").eq("status", "published").order("created_at", { ascending: false });
+  fail(error, "Error cargando productos");
+  const products = await productsWithSellers(data || []);
+  return { products, total: products.length };
 };
-
+export const fetchMyProducts = async () => getProductsForUser(await currentProfileId(), true);
 export const fetchProductById = async (id) => {
-  const res = await fetch(`${getApiUrl()}/api/products/${id}`);
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando producto: ${res.status}`);
-  return data;
+  const { data, error } = await requireSupabase().from("products").select("*").eq("id", Number(id)).maybeSingle();
+  fail(error, "Error cargando producto");
+  if (!data) throw new Error("Producto no encontrado");
+  return { product: (await productsWithSellers([data]))[0] };
+};
+export const fetchPublicProfileById = async (id) => {
+  const { data, error } = await requireSupabase().from("public_profiles").select("id,name,avatar_url").eq("id", Number(id)).maybeSingle();
+  fail(error, "No se pudo cargar el vendedor");
+  return { user: data ? { id: data.id, name: data.name, avatarUrl: data.avatar_url } : null };
+};
+export const fetchMyProfile = async () => {
+  const user = await getCurrentProfile();
+  if (!user) throw new Error("No se encontró el perfil asociado a esta cuenta");
+  return { user };
+};
+export const updateMyProfile = async (_token, payload) => {
+  const id = await currentProfileId();
+  const patch = { name: payload?.name, avatar_url: payload?.avatarUrl, banner_url: payload?.bannerUrl, theme_color: payload?.themeColor };
+  Object.keys(patch).forEach((key) => patch[key] === undefined && delete patch[key]);
+  const { data, error } = await requireSupabase().from("profiles").update(patch).eq("id", id).select("*").single();
+  fail(error, "Error actualizando perfil");
+  return { user: mapProfile(data) };
 };
 
-export const fetchMyProfile = async (token) => {
-  const res = await fetch(`${getApiUrl()}/api/users/me`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando perfil: ${res.status}`);
-  return data;
-};
-
-export const updateMyProfile = async (token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/users/me`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando perfil: ${res.status}`);
-  return data;
-};
-
-const withAuthHeaders = (token, extra = {}) => {
-  const headers = { ...extra };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
-};
-
-export const fetchMyStore = async (token) => {
-  const res = await fetch(`${getApiUrl()}/api/stores/me`, { headers: withAuthHeaders(token) });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) {
-    const err = new Error(data?.message || `Error cargando tienda: ${res.status}`);
-    err.status = res.status;
-    err.code = data?.code;
-    throw err;
-  }
-  return data;
-};
-
-export const upsertMyStore = async (token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/stores/me`, {
-    method: "POST",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) {
-    const err = new Error(data?.message || `Error guardando tienda: ${res.status}`);
-    err.status = res.status;
-    err.code = data?.code;
-    throw err;
-  }
-  return data;
-};
-
-export const uploadMyStoreAsset = async (token, file, type) => {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch(`${getApiUrl()}/api/stores/me/upload?type=${encodeURIComponent(type || "logo")}`, {
-    method: "POST",
-    headers: withAuthHeaders(token),
-    body: form,
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) {
-    const err = new Error(data?.message || `Error subiendo imagen: ${res.status}`);
-    err.status = res.status;
-    err.code = data?.code;
-    throw err;
-  }
-  return data;
-};
-
-export const uploadImageToCloudinary = async (file, { folder } = {}) => {
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-  const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-  if (!cloudName || !uploadPreset) throw new Error("Cloudinary no está configurado");
+const uploadFile = async (bucket, file, folder = "uploads") => {
   if (typeof File !== "undefined" && !(file instanceof File)) throw new Error("Archivo inválido");
-
-  const fd = new FormData();
-  fd.append("file", file);
-  fd.append("upload_preset", uploadPreset);
-  if (folder) fd.append("folder", String(folder));
-
-  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: "POST", body: fd });
-  const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(j?.error?.message || "No se pudo subir la imagen");
-  if (!j?.secure_url) throw new Error("No se pudo obtener la URL de la imagen");
-  return j.secure_url;
+  if (file.size > 5 * 1024 * 1024) throw new Error("La imagen no puede superar 5 MB");
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Formato permitido: JPG, PNG o WebP");
+  const client = requireSupabase();
+  const { data: { user }, error: authError } = await client.auth.getUser();
+  fail(authError, "Inicia sesión para subir imágenes");
+  if (!user) throw new Error("Inicia sesión para subir imágenes");
+  const safeFolder = String(folder || "uploads").replace(/^\/+|\/+$/g, "").replace(/[^a-zA-Z0-9/_-]/g, "-");
+  const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+  const path = `${user.id}/${safeFolder}/${crypto.randomUUID()}.${extension}`;
+  const { error } = await client.storage.from(bucket).upload(path, file, { cacheControl: "3600", contentType: file.type, upsert: false });
+  fail(error, "No se pudo subir la imagen");
+  return client.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 };
+export const uploadStoreMedia = (file, { folder = "store" } = {}) => uploadFile("store-media", file, folder);
+export const uploadProductImage = (file) => uploadFile("product-images", file, "products");
+export const uploadMyStoreAsset = async (_token, file, type) => ({ url: await uploadFile("store-media", file, `store/${type || "logo"}`) });
 
+const slugify = (value) => String(value || "tienda").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tienda";
+export const fetchMyStore = async () => {
+  const id = await currentProfileId();
+  const { data, error } = await requireSupabase().from("stores").select("*").eq("owner_id", id).maybeSingle();
+  fail(error, "Error cargando tienda");
+  if (!data) { const missing = new Error("Tienda no encontrada"); missing.status = 404; throw missing; }
+  return { store: mapStore(data) };
+};
+export const upsertMyStore = async (_token, payload) => {
+  const client = requireSupabase();
+  const id = await currentProfileId();
+  let slug = slugify(payload?.name);
+  const { data: collision, error: slugError } = await client.from("stores").select("owner_id").eq("slug", slug).maybeSingle();
+  fail(slugError, "No se pudo validar el nombre de la tienda");
+  if (collision && Number(collision.owner_id) !== Number(id)) slug = `${slug}-${id}`;
+  const row = {
+    owner_id: id, slug, name: String(payload?.name || "Tienda").trim(), tagline: payload?.tagline || "",
+    description: payload?.description || "", welcome_message: payload?.welcomeMessage || "", announcement: payload?.announcement || "",
+    logo_url: payload?.logoUrl || "", banner_url: payload?.bannerUrl || "", theme_primary: payload?.themePrimary || "#2563eb",
+    theme_accent: payload?.themeAccent || "#0f172a", theme_background: payload?.themeBackground || "#ffffff",
+    layout_style: payload?.layoutStyle || "boutique", instagram_url: payload?.instagramUrl || "", whatsapp_url: payload?.whatsappUrl || "",
+    updated_at: now(),
+  };
+  const { data, error } = await client.from("stores").upsert(row, { onConflict: "owner_id" }).select("*").single();
+  fail(error, "Error guardando tienda");
+  return { store: mapStore(data) };
+};
 export const fetchPublicStore = async (slug) => {
-  const res = await fetch(`${getApiUrl()}/api/stores/${encodeURIComponent(slug)}`);
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando tienda: ${res.status}`);
-  return data;
+  const { data, error } = await requireSupabase().from("stores").select("*").eq("slug", slug).eq("status", "active").maybeSingle();
+  fail(error, "Error cargando tienda");
+  if (!data) throw new Error("Tienda no encontrada");
+  return { store: mapStore(data), products: await getProductsForUser(data.owner_id) };
+};
+export const fetchPublicStores = async ({ limit = 20, offset = 0 } = {}) => {
+  const { data, error } = await requireSupabase().from("stores").select("*").eq("status", "active").order("created_at", { ascending: false }).range(offset, offset + limit - 1);
+  fail(error, "Error cargando tiendas");
+  return { stores: (data || []).map(mapStore) };
 };
 
-export const fetchPublicStores = async ({ limit, offset } = {}) => {
-  const q = new URLSearchParams();
-  if (limit !== undefined && limit !== null) q.set("limit", String(limit));
-  if (offset !== undefined && offset !== null) q.set("offset", String(offset));
-  const qs = q.toString();
-  const res = await fetch(`${getApiUrl()}/api/stores${qs ? `?${qs}` : ""}`);
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando tiendas: ${res.status}`);
-  return data;
+const productPatch = (payload) => {
+  const keys = { title: "title", price: "price", description: "description", condition: "condition", category: "category", subcategory: "subcategory", location: "location", imageUrl: "image_url", imageUrls: "image_urls", stock: "stock", sku: "sku", status: "status" };
+  const row = {};
+  for (const [source, target] of Object.entries(keys)) if (payload?.[source] !== undefined) row[target] = payload[source];
+  return row;
+};
+export const createProduct = async (payload) => {
+  const id = await currentProfileId();
+  const { data, error } = await requireSupabase().from("products").insert({ ...productPatch(payload), user_id: id, created_at: now(), status: payload?.status || "published" }).select("*").single();
+  fail(error, "Error creando producto");
+  return { product: (await productsWithSellers([data]))[0], message: "Producto creado correctamente" };
+};
+export const updateProduct = async (id, _token, payload) => {
+  const { data, error } = await requireSupabase().from("products").update(productPatch(payload)).eq("id", Number(id)).select("*").single();
+  fail(error, "Error actualizando producto");
+  return { product: (await productsWithSellers([data]))[0] };
+};
+export const deleteProduct = async (id) => {
+  const { error } = await requireSupabase().from("products").delete().eq("id", Number(id));
+  fail(error, "Error eliminando producto");
+  return { success: true };
 };
 
-export const updateProduct = async (id, token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/products/${id}`, {
-    method: "PUT",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando producto: ${res.status}`);
-  return data;
+export const createOrGetConversation = async (productId) => {
+  const client = requireSupabase();
+  const buyerId = await currentProfileId();
+  const { data: product, error: productError } = await client.from("products").select("id,user_id,status").eq("id", Number(productId)).maybeSingle();
+  fail(productError, "No se pudo cargar el producto");
+  if (!product || product.status !== "published") throw new Error("Producto no encontrado");
+  if (Number(product.user_id) === Number(buyerId)) throw new Error("No puedes iniciar una conversación contigo mismo");
+  const row = { product_id: product.id, buyer_id: buyerId, seller_id: product.user_id };
+  const { data: created, error } = await client.from("conversations").insert(row).select("*").maybeSingle();
+  if (!error && created) return { conversation: { id: created.id, productId: created.product_id, buyerId: created.buyer_id, sellerId: created.seller_id } };
+  if (error?.code !== "23505") fail(error, "Error creando conversación");
+  const { data: existing, error: findError } = await client.from("conversations").select("*").match(row).single();
+  fail(findError, "Error cargando conversación");
+  return { conversation: { id: existing.id, productId: existing.product_id, buyerId: existing.buyer_id, sellerId: existing.seller_id } };
 };
-
-export const deleteProduct = async (id, token) => {
-  const res = await fetch(`${getApiUrl()}/api/products/${id}`, {
-    method: "DELETE",
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error eliminando producto: ${res.status}`);
-  return data;
+const enrichConversations = async (rows) => {
+  const client = requireSupabase();
+  const productIds = [...new Set((rows || []).map((row) => row.product_id))];
+  const { data: products, error } = productIds.length ? await client.from("products").select("id,title,price,image_url,image_urls").in("id", productIds) : { data: [], error: null };
+  fail(error, "Error cargando productos de chat");
+  const productMap = new Map((products || []).map((product) => [String(product.id), product]));
+  const profiles = await profilesById((rows || []).flatMap((row) => [row.buyer_id, row.seller_id]));
+  return (rows || []).map((row) => mapConversation(row, productMap.get(String(row.product_id)), profiles.get(String(row.buyer_id)), profiles.get(String(row.seller_id))));
 };
-
-export const createOrGetConversation = async (productId, token) => {
-  const res = await fetch(`${getApiUrl()}/api/conversations`, {
-    method: "POST",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify({ productId }),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error creando conversación: ${res.status}`);
-  return data;
+export const getUserConversations = async () => {
+  const id = await currentProfileId();
+  const { data, error } = await requireSupabase().from("conversations").select("*").or(`buyer_id.eq.${id},seller_id.eq.${id}`).order("last_message_at", { ascending: false });
+  fail(error, "Error cargando conversaciones");
+  return { conversations: await enrichConversations(data || []) };
 };
-
-export const getUserConversations = async (token) => {
-  const res = await fetch(`${getApiUrl()}/api/conversations`, { headers: withAuthHeaders(token) });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando conversaciones: ${res.status}`);
-  return data;
+export const getConversationById = async (id) => {
+  const { data, error } = await requireSupabase().from("conversations").select("*").eq("id", Number(id)).single();
+  fail(error, "Error cargando conversación");
+  return { conversation: (await enrichConversations([data]))[0] };
 };
-
-export const getConversationById = async (conversationId, token) => {
-  const res = await fetch(`${getApiUrl()}/api/conversations/${conversationId}`, { headers: withAuthHeaders(token) });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando conversación: ${res.status}`);
-  return data;
+export const getConversationMessages = async (id) => {
+  const { data, error } = await requireSupabase().from("messages").select("*").eq("conversation_id", Number(id)).order("created_at", { ascending: true });
+  fail(error, "Error cargando mensajes");
+  return { messages: await Promise.all((data || []).map(mapMessage)) };
 };
-
-export const getConversationMessages = async (conversationId, token) => {
-  const res = await fetch(`${getApiUrl()}/api/conversations/${conversationId}/messages`, { headers: withAuthHeaders(token) });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando mensajes: ${res.status}`);
-  return data;
-};
-
-export const sendConversationMessage = async (conversationId, token, { text, images } = {}) => {
-  const cleanText = text && String(text).trim() ? String(text) : "";
-  const imgs = Array.isArray(images) ? images : [];
-
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-  const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-  const canUploadCloudinary = Boolean(cloudName && uploadPreset && typeof File !== "undefined");
-  const hasFiles = canUploadCloudinary && imgs.some((x) => x instanceof File);
-
-  if (hasFiles) {
-    const uploadOne = async (file) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("upload_preset", uploadPreset);
-      const r = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: "POST", body: fd });
-      const j = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(j?.error?.message || "No se pudo subir la imagen");
-      return j.secure_url;
-    };
-
-    const urls = await Promise.all(imgs.filter((x) => x instanceof File).slice(0, 5).map(uploadOne));
-    const res = await fetch(`${getApiUrl()}/api/conversations/${conversationId}/messages`, {
-      method: "POST",
-      headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ text: cleanText, imageUrls: urls }),
-    });
-    const data = await parseJsonResponse(res);
-    if (!res.ok) throw new Error(data?.message || `Error enviando mensaje: ${res.status}`);
-    return data;
+export const sendConversationMessage = async (conversationId, _token, { text, images = [] } = {}) => {
+  const client = requireSupabase();
+  const senderId = await currentProfileId();
+  const cleanText = String(text || "").trim();
+  const imageUrls = [];
+  for (const image of (Array.isArray(images) ? images : []).slice(0, 5)) {
+    if (typeof image === "string") imageUrls.push(image);
+    else {
+      const { data: { user }, error: authError } = await client.auth.getUser();
+      fail(authError, "Inicia sesión para enviar imágenes");
+      const extension = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+      const path = `${Number(conversationId)}/${user.id}/${crypto.randomUUID()}.${extension}`;
+      const { error } = await client.storage.from("chat-media").upload(path, image, { contentType: image.type, upsert: false });
+      fail(error, "No se pudo subir la imagen del chat");
+      imageUrls.push(`storage://chat-media/${path}`);
+    }
   }
-
-  const formData = new FormData();
-  if (cleanText) formData.append("text", cleanText);
-  imgs.slice(0, 5).forEach((img) => formData.append("images", img));
-
-  const res = await fetch(`${getApiUrl()}/api/conversations/${conversationId}/messages`, {
-    method: "POST",
-    headers: withAuthHeaders(token),
-    body: formData,
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error enviando mensaje: ${res.status}`);
-  return data;
+  if (!cleanText && !imageUrls.length) throw new Error("El mensaje no puede estar vacío");
+  const stamp = now();
+  const { data, error } = await client.from("messages").insert({ conversation_id: Number(conversationId), sender_id: senderId, text: cleanText, images: imageUrls, read_by: [senderId], created_at: stamp, updated_at: stamp }).select("*").single();
+  fail(error, "Error enviando mensaje");
+  const { error: conversationError } = await client.from("conversations").update({ last_message: cleanText || "Imagen adjunta", last_message_at: stamp, updated_at: stamp }).eq("id", Number(conversationId));
+  fail(conversationError, "El mensaje se envió, pero no se pudo actualizar la conversación");
+  return { message: await mapMessage(data) };
+};
+export const markConversationAsRead = async (id) => {
+  const client = requireSupabase();
+  const profileId = await currentProfileId();
+  const { data, error } = await client.from("messages").select("id,read_by").eq("conversation_id", Number(id));
+  fail(error, "Error marcando como leído");
+  for (const message of (data || []).filter((row) => !(row.read_by || []).includes(profileId))) {
+    const { error: updateError } = await client.from("messages").update({ read_by: [...(message.read_by || []), profileId] }).eq("id", message.id);
+    fail(updateError, "Error marcando como leído");
+  }
+  return { success: true };
+};
+export const subscribeToConversation = (id, onChange) => {
+  const client = requireSupabase();
+  const channel = client.channel(`conversation-${id}`).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${Number(id)}` }, onChange).subscribe();
+  return () => { client.removeChannel(channel); };
 };
 
-export const markConversationAsRead = async (conversationId, token) => {
-  const res = await fetch(`${getApiUrl()}/api/conversations/${conversationId}/read`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error marcando como leído: ${res.status}`);
-  return data;
+const pageQuery = ({ page = 1, limit = 50 } = {}) => {
+  const currentPage = Math.max(1, Number(page) || 1);
+  const currentLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+  return { page: currentPage, limit: currentLimit, from: (currentPage - 1) * currentLimit, to: currentPage * currentLimit - 1 };
+};
+const setSearch = (query, value, columns) => {
+  const term = String(value || "").trim().replace(/[(),]/g, " ");
+  return term ? query.or(columns.map((column) => `${column}.ilike.%${term}%`).join(",")) : query;
+};
+const mapAdminProfile = (row) => ({ ...mapProfile(row), createdAt: row.created_at, updatedAt: row.updated_at });
+export const adminFetchUsers = async (_token, options = {}) => {
+  const pg = pageQuery(options);
+  let query = requireSupabase().from("profiles").select("*", { count: "exact" }).order("id", { ascending: false }).range(pg.from, pg.to);
+  query = setSearch(query, options.q, ["name", "email"]);
+  if (options.status) query = query.eq("status", options.status);
+  if (options.isAdmin !== undefined) query = query.eq("is_admin", Boolean(options.isAdmin));
+  const { data, count, error } = await query;
+  fail(error, "Error cargando usuarios");
+  return { users: (data || []).map(mapAdminProfile), total: count || 0, page: pg.page, limit: pg.limit };
+};
+const adminPatchProfile = async (id, payload) => {
+  const { data, error } = await requireSupabase().from("profiles").update(payload).eq("id", Number(id)).select("*").single();
+  fail(error, "Error actualizando usuario");
+  return mapAdminProfile(data);
+};
+export const adminUpdateUserStoreAccess = async (id, _token, payload) => ({ user: await adminPatchProfile(id, {
+  ...(payload.storePaymentsUnlocked !== undefined ? { store_payments_unlocked: Boolean(payload.storePaymentsUnlocked) } : {}),
+  ...(payload.storeSubscriptionStatus !== undefined ? { store_subscription_status: payload.storeSubscriptionStatus } : {}),
+  ...(payload.storePlan !== undefined ? { store_plan: payload.storePlan } : {}),
+  ...(payload.storeSubscriptionEndsAt !== undefined ? { store_subscription_ends_at: payload.storeSubscriptionEndsAt } : {}),
+}) });
+export const adminUpdateUser = async (id, _token, payload) => ({ user: await adminPatchProfile(id, {
+  ...(payload.isAdmin !== undefined ? { is_admin: Boolean(payload.isAdmin) } : {}),
+  ...(payload.status !== undefined ? { status: payload.status } : {}), ...(payload.name !== undefined ? { name: payload.name } : {}),
+}) });
+
+export const adminFetchProducts = async (_token, options = {}) => {
+  const pg = pageQuery(options);
+  let query = requireSupabase().from("products").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  query = setSearch(query, options.q, ["title", "description"]);
+  if (options.status) query = query.eq("status", options.status);
+  if (options.userId) query = query.eq("user_id", Number(options.userId));
+  const { data, count, error } = await query;
+  fail(error, "Error cargando productos");
+  return { products: await productsWithSellers(data || []), total: count || 0, page: pg.page, limit: pg.limit };
+};
+export const adminUpdateProduct = async (id, _token, payload) => {
+  const { data, error } = await requireSupabase().from("products").update(productPatch(payload)).eq("id", Number(id)).select("*").single();
+  fail(error, "Error actualizando producto");
+  return { product: (await productsWithSellers([data]))[0] };
+};
+export const adminDeleteProduct = (id) => deleteProduct(id);
+export const adminFetchStores = async (_token, options = {}) => {
+  const pg = pageQuery(options);
+  let query = requireSupabase().from("stores").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  query = setSearch(query, options.q, ["name", "slug", "description"]);
+  if (options.status) query = query.eq("status", options.status);
+  const { data, count, error } = await query;
+  fail(error, "Error cargando tiendas");
+  return { stores: (data || []).map(mapStore), total: count || 0, page: pg.page, limit: pg.limit };
+};
+export const adminUpdateStore = async (id, _token, payload) => {
+  const patch = {};
+  for (const key of ["status", "name", "tagline", "description", "announcement"]) if (payload?.[key] !== undefined) patch[key] = payload[key];
+  const { data, error } = await requireSupabase().from("stores").update(patch).eq("id", Number(id)).select("*").single();
+  fail(error, "Error actualizando tienda");
+  return { store: mapStore(data) };
+};
+export const adminFetchChats = async (_token, options = {}) => {
+  const pg = pageQuery(options);
+  let query = requireSupabase().from("conversations").select("*", { count: "exact" }).order("last_message_at", { ascending: false }).range(pg.from, pg.to);
+  if (options.status) query = query.eq("status", options.status);
+  if (options.productId) query = query.eq("product_id", Number(options.productId));
+  if (options.buyerId) query = query.eq("buyer_id", Number(options.buyerId));
+  if (options.sellerId) query = query.eq("seller_id", Number(options.sellerId));
+  const { data, count, error } = await query;
+  fail(error, "Error cargando conversaciones");
+  return { chats: await enrichConversations(data || []), total: count || 0, page: pg.page, limit: pg.limit };
+};
+export const adminFetchChatMessages = async (id) => getConversationMessages(id);
+export const adminUpdateChat = async (id, _token, payload) => {
+  const { data, error } = await requireSupabase().from("conversations").update({ status: payload.status, updated_at: now() }).eq("id", Number(id)).select("*").single();
+  fail(error, "Error actualizando chat");
+  return { chat: (await enrichConversations([data]))[0] };
+};
+export const adminGetSettings = async () => {
+  const { data, error } = await requireSupabase().from("global_settings").select("*");
+  fail(error, "Error cargando configuración");
+  return { settings: data || [] };
+};
+export const adminPatchSettings = async (_token, payload) => {
+  const entries = payload?.key ? [[String(payload.key), payload.value]] : Object.entries(payload || {});
+  const rows = entries.map(([key, value]) => ({ key, value, updated_at: now() }));
+  const { data, error } = rows.length ? await requireSupabase().from("global_settings").upsert(rows, { onConflict: "key" }).select("*") : { data: [], error: null };
+  fail(error, "Error guardando configuración");
+  return { settings: data || [], success: true };
 };
 
-export const adminFetchUsers = async (token, query) => {
-  const params = new URLSearchParams();
-  if (query?.page) params.set("page", String(query.page));
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.q) params.set("q", String(query.q));
-  if (query?.status) params.set("status", String(query.status));
-  if (query?.isAdmin !== undefined) params.set("isAdmin", String(Boolean(query.isAdmin)));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/admin/users${qs ? `?${qs}` : ""}`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando usuarios: ${res.status}`);
-  return data;
+export const adminFetchAds = async (_token, options = {}) => {
+  const pg = pageQuery(options);
+  let query = requireSupabase().from("ad_campaigns").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  if (options.status) query = query.eq("status", options.status);
+  const { data, count, error } = await query;
+  fail(error, "Error cargando publicidad");
+  return { ads: (data || []).map(mapAd), total: count || 0, page: pg.page, limit: pg.limit };
+};
+const adPatch = (payload) => ({
+  ...(payload.name !== undefined ? { name: payload.name } : {}), ...(payload.status !== undefined ? { status: payload.status } : {}),
+  ...(payload.placement !== undefined ? { placement: payload.placement } : {}), ...(payload.startsAt !== undefined ? { starts_at: payload.startsAt } : {}),
+  ...(payload.endsAt !== undefined ? { ends_at: payload.endsAt } : {}), ...(payload.targeting !== undefined ? { targeting: payload.targeting } : {}),
+  ...(payload.creative !== undefined ? { creative: payload.creative } : {}), updated_at: now(),
+});
+export const adminCreateAd = async (_token, payload) => {
+  const { data, error } = await requireSupabase().from("ad_campaigns").insert(adPatch(payload)).select("*").single();
+  fail(error, "Error creando publicidad");
+  return { ad: mapAd(data) };
+};
+export const adminUpdateAd = async (id, _token, payload) => {
+  const { data, error } = await requireSupabase().from("ad_campaigns").update(adPatch(payload)).eq("id", Number(id)).select("*").single();
+  fail(error, "Error actualizando publicidad");
+  return { ad: mapAd(data) };
+};
+export const adminDeleteAd = async (id) => {
+  const { error } = await requireSupabase().from("ad_campaigns").delete().eq("id", Number(id));
+  fail(error, "Error eliminando publicidad");
+  return { success: true };
+};
+export const adminFetchAudit = async (_token, options = {}) => {
+  const pg = pageQuery(options);
+  let query = requireSupabase().from("audit_logs").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  if (options.actorUserId) query = query.eq("actor_user_id", Number(options.actorUserId));
+  if (options.action) query = query.ilike("action", `%${options.action}%`);
+  if (options.entityType) query = query.eq("entity_type", options.entityType);
+  if (options.from) query = query.gte("created_at", new Date(options.from).getTime());
+  if (options.to) query = query.lte("created_at", new Date(options.to).getTime());
+  const { data, count, error } = await query;
+  fail(error, "Error cargando auditoría");
+  const logs = (data || []).map((row) => ({ id: row.id, actorUserId: row.actor_user_id, actorEmail: row.actor_email, actorIsAdmin: row.actor_is_admin, action: row.action, entityType: row.entity_type, entityId: row.entity_id, before: row.before_data, after: row.after_data, ip: row.ip, userAgent: row.user_agent, createdAt: row.created_at }));
+  return { events: logs, logs, audit: logs, total: count || 0, page: pg.page, limit: pg.limit };
 };
 
-export const adminUpdateUserStoreAccess = async (userId, token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/users/${userId}/store-access`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando acceso tienda: ${res.status}`);
-  return data;
+const defaultPromotionConfig = {
+  pricing: { home: { priceCents: 499, durationHours: 24, currency: "eur" }, category: { priceCents: 399, durationHours: 24, currency: "eur" }, search: { priceCents: 299, durationHours: 24, currency: "eur" }, boost: { priceCents: 899, durationHours: 168, currency: "eur" } },
+  limits: { home: 3, category: 3, search: 3 },
 };
-
-export const adminUpdateUser = async (userId, token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/users/${userId}`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando usuario: ${res.status}`);
-  return data;
-};
-
-export const adminFetchProducts = async (token, query) => {
-  const params = new URLSearchParams();
-  if (query?.page) params.set("page", String(query.page));
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.q) params.set("q", String(query.q));
-  if (query?.status) params.set("status", String(query.status));
-  if (query?.userId) params.set("userId", String(query.userId));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/admin/products${qs ? `?${qs}` : ""}`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando productos: ${res.status}`);
-  return data;
-};
-
-export const adminUpdateProduct = async (productId, token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/products/${productId}`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando producto: ${res.status}`);
-  return data;
-};
-
-export const adminDeleteProduct = async (productId, token) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/products/${productId}`, {
-    method: "DELETE",
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error eliminando producto: ${res.status}`);
-  return data;
-};
-
-export const adminFetchStores = async (token, query) => {
-  const params = new URLSearchParams();
-  if (query?.page) params.set("page", String(query.page));
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.q) params.set("q", String(query.q));
-  if (query?.status) params.set("status", String(query.status));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/admin/stores${qs ? `?${qs}` : ""}`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando tiendas: ${res.status}`);
-  return data;
-};
-
-export const adminUpdateStore = async (storeId, token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/stores/${storeId}`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando tienda: ${res.status}`);
-  return data;
-};
-
-export const adminFetchChats = async (token, query) => {
-  const params = new URLSearchParams();
-  if (query?.page) params.set("page", String(query.page));
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.status) params.set("status", String(query.status));
-  if (query?.productId) params.set("productId", String(query.productId));
-  if (query?.buyerId) params.set("buyerId", String(query.buyerId));
-  if (query?.sellerId) params.set("sellerId", String(query.sellerId));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/admin/chats${qs ? `?${qs}` : ""}`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando chats: ${res.status}`);
-  return data;
-};
-
-export const adminFetchChatMessages = async (chatId, token) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/chats/${chatId}/messages`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando mensajes: ${res.status}`);
-  return data;
-};
-
-export const adminUpdateChat = async (chatId, token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/chats/${chatId}`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando chat: ${res.status}`);
-  return data;
-};
-
-export const adminGetSettings = async (token) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/settings`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando settings: ${res.status}`);
-  return data;
-};
-
-export const adminPatchSettings = async (token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/settings`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error guardando settings: ${res.status}`);
-  return data;
-};
-
-export const adminFetchAds = async (token, query) => {
-  const params = new URLSearchParams();
-  if (query?.page) params.set("page", String(query.page));
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.status) params.set("status", String(query.status));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/admin/ads${qs ? `?${qs}` : ""}`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando publicidad: ${res.status}`);
-  return data;
-};
-
-export const adminCreateAd = async (token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/ads`, {
-    method: "POST",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error creando publicidad: ${res.status}`);
-  return data;
-};
-
-export const adminUpdateAd = async (adId, token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/ads/${adId}`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando publicidad: ${res.status}`);
-  return data;
-};
-
-export const adminDeleteAd = async (adId, token) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/ads/${adId}`, {
-    method: "DELETE",
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error eliminando publicidad: ${res.status}`);
-  return data;
-};
-
-export const adminFetchAudit = async (token, query) => {
-  const params = new URLSearchParams();
-  if (query?.page) params.set("page", String(query.page));
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.actorUserId) params.set("actorUserId", String(query.actorUserId));
-  if (query?.action) params.set("action", String(query.action));
-  if (query?.entityType) params.set("entityType", String(query.entityType));
-  if (query?.from) params.set("from", String(query.from));
-  if (query?.to) params.set("to", String(query.to));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/admin/audit${qs ? `?${qs}` : ""}`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando auditoría: ${res.status}`);
-  return data;
-};
-
-export const fetchPromotedProducts = async ({ placement, category, limit } = {}) => {
-  const params = new URLSearchParams();
-  if (placement) params.set("placement", String(placement));
-  if (category) params.set("category", String(category));
-  if (limit) params.set("limit", String(limit));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/promotions/featured${qs ? `?${qs}` : ""}`);
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando destacados: ${res.status}`);
-  return data;
-};
-
 export const fetchPromotionConfig = async () => {
-  const res = await fetch(`${getApiUrl()}/api/promotions/config`);
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando configuración: ${res.status}`);
-  return data;
+  const { data, error } = await requireSupabase().rpc("get_public_promotion_config");
+  fail(error, "Error cargando configuración de promociones");
+  return data || defaultPromotionConfig;
 };
-
-export const fetchMyPromotions = async (token) => {
-  const res = await fetch(`${getApiUrl()}/api/promotions/me`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando promociones: ${res.status}`);
-  return data;
+export const fetchMyPromotions = async () => {
+  const id = await currentProfileId();
+  const { data, error } = await requireSupabase().from("product_promotions").select("*").eq("user_id", id).order("created_at", { ascending: false }).limit(200);
+  fail(error, "Error cargando promociones");
+  return { promotions: (data || []).map(mapPromotion) };
 };
-
-export const requestProductPromotion = async (token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/promotions/request`, {
-    method: "POST",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error solicitando promoción: ${res.status}`);
-  return data;
+export const requestProductPromotion = async (_token, payload) => {
+  const id = await currentProfileId();
+  const config = await fetchPromotionConfig();
+  const plan = config.pricing?.[payload.promotionType];
+  if (!plan) throw new Error("Tipo de promoción no válido");
+  const row = { product_id: Number(payload.productId), user_id: id, promotion_type: payload.promotionType, category: payload.promotionType === "category" ? payload.category : null, duration_hours: Number(plan.durationHours), price_cents: Number(plan.priceCents), currency: plan.currency || "eur", status: "pending_review", payment_status: "pending", created_at: now(), updated_at: now() };
+  const { data, error } = await requireSupabase().from("product_promotions").insert(row).select("*").single();
+  fail(error, "Error solicitando promoción");
+  return { promotion: mapPromotion(data), message: "Solicitud de promoción creada (pendiente de aprobación)" };
 };
-
-export const adminFetchPromotions = async (token, query) => {
-  const params = new URLSearchParams();
-  if (query?.page) params.set("page", String(query.page));
-  if (query?.limit) params.set("limit", String(query.limit));
-  if (query?.status) params.set("status", String(query.status));
-  if (query?.promotionType) params.set("promotionType", String(query.promotionType));
-  const qs = params.toString();
-  const res = await fetch(`${getApiUrl()}/api/admin/promotions${qs ? `?${qs}` : ""}`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando promociones: ${res.status}`);
-  return data;
+export const fetchPromotedProducts = async ({ placement, category, limit = 3 } = {}) => {
+  if (!placement) return { products: [], total: 0 };
+  let query = requireSupabase().from("product_promotions").select("product_id").eq("promotion_type", placement).eq("status", "active").lte("starts_at", now()).gte("ends_at", now()).order("created_at", { ascending: false }).limit(Math.min(6, Number(limit) || 3));
+  if (category) query = query.eq("category", category);
+  const { data, error } = await query;
+  fail(error, "Error cargando productos destacados");
+  const ids = (data || []).map((row) => row.product_id);
+  if (!ids.length) return { products: [], total: 0 };
+  const { data: productRows, error: productError } = await requireSupabase().from("products").select("*").in("id", ids).eq("status", "published");
+  fail(productError, "Error cargando productos destacados");
+  const mapped = await productsWithSellers(productRows || []);
+  const byId = new Map(mapped.map((product) => [String(product.id), product]));
+  const products = ids.map((id) => byId.get(String(id))).filter(Boolean);
+  return { products, total: products.length };
 };
-
-export const adminPatchPromotion = async (token, id, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/promotions/${id}`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error actualizando promoción: ${res.status}`);
-  return data;
+export const adminFetchPromotions = async (_token, options = {}) => {
+  const pg = pageQuery(options);
+  let query = requireSupabase().from("product_promotions").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  if (options.status) query = query.eq("status", options.status);
+  if (options.promotionType) query = query.eq("promotion_type", options.promotionType);
+  const { data, count, error } = await query;
+  fail(error, "Error cargando promociones");
+  return { promotions: (data || []).map(mapPromotion), total: count || 0, page: pg.page, limit: pg.limit };
 };
-
-export const adminGetPromotionConfig = async (token) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/promotion-config`, {
-    headers: withAuthHeaders(token),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error cargando configuración: ${res.status}`);
-  return data;
+export const adminPatchPromotion = async (_token, id, payload) => {
+  const client = requireSupabase();
+  const { data: old, error: findError } = await client.from("product_promotions").select("*").eq("id", Number(id)).single();
+  fail(findError, "Promoción no encontrada");
+  const stamp = now();
+  const patch = { updated_at: stamp, notes: payload.notes || null };
+  if (payload.action === "approve") Object.assign(patch, { status: "active", payment_status: "paid", starts_at: stamp, ends_at: stamp + Number(old.duration_hours) * 3600000 });
+  else if (payload.action === "reject") patch.status = "rejected";
+  else if (["pause", "cancel"].includes(payload.action)) patch.status = payload.action === "pause" ? "paused" : "canceled";
+  else throw new Error("Acción de promoción no válida");
+  const { data, error } = await client.from("product_promotions").update(patch).eq("id", Number(id)).select("*").single();
+  fail(error, "Error actualizando promoción");
+  if (["approve", "pause", "cancel"].includes(payload.action)) {
+    const productData = payload.action === "approve" ? { is_promoted: true, promotion_type: old.promotion_type, promotion_start: patch.starts_at, promotion_end: patch.ends_at, payment_status: "paid" } : { is_promoted: false, promotion_type: null, promotion_start: null, promotion_end: null };
+    const { error: productError } = await client.from("products").update(productData).eq("id", old.product_id);
+    fail(productError, "Promoción actualizada pero el producto no pudo sincronizarse");
+  }
+  return { promotion: mapPromotion(data) };
 };
-
-export const adminPatchPromotionConfig = async (token, payload) => {
-  const res = await fetch(`${getApiUrl()}/api/admin/promotion-config`, {
-    method: "PATCH",
-    headers: withAuthHeaders(token, { "Content-Type": "application/json" }),
-    body: JSON.stringify(payload || {}),
-  });
-  const data = await parseJsonResponse(res);
-  if (!res.ok) throw new Error(data?.message || `Error guardando configuración: ${res.status}`);
-  return data;
+export const adminGetPromotionConfig = async () => {
+  const { data, error } = await requireSupabase().from("global_settings").select("key,value").in("key", ["promotion_pricing", "promotion_limits"]);
+  fail(error, "Error cargando configuración de promociones");
+  const values = Object.fromEntries((data || []).map((row) => [row.key, row.value]));
+  return { pricing: values.promotion_pricing || defaultPromotionConfig.pricing, limits: values.promotion_limits || defaultPromotionConfig.limits };
+};
+export const adminPatchPromotionConfig = async (_token, payload) => {
+  const rows = [];
+  if (payload.pricing) rows.push({ key: "promotion_pricing", value: payload.pricing, updated_at: now() });
+  if (payload.limits) rows.push({ key: "promotion_limits", value: payload.limits, updated_at: now() });
+  const { error } = rows.length ? await requireSupabase().from("global_settings").upsert(rows, { onConflict: "key" }) : { error: null };
+  fail(error, "Error guardando configuración de promociones");
+  return { success: true };
 };

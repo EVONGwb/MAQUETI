@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 
 const isIos = () => {
   const ua = window.navigator.userAgent || "";
@@ -25,7 +26,8 @@ const shouldShowAgain = () => {
   }
 };
 
-export default function InstallPrompt() {
+export default function InstallPrompt({ inline = false }) {
+  const location = useLocation();
   const [deferred, setDeferred] = useState(null);
   const [open, setOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -78,10 +80,10 @@ export default function InstallPrompt() {
     }
   };
 
-  if (!open) return null;
+  if (!open || location.pathname !== "/") return null;
 
   return (
-    <div className="install-banner" role="region" aria-label="Descargar app">
+    <div className={`install-banner ${inline ? "install-banner-inline" : ""}`} role="region" aria-label="Descargar app">
       <div className="install-banner-content">
         <div className="install-banner-title">Descargar MAQUETI</div>
         <div className="install-banner-subtitle">Instala la app en tu móvil para una mejor experiencia.</div>

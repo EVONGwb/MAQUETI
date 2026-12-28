@@ -1,176 +1,53 @@
 # MAQUETI
 
-MAQUETI es una app marketplace con frontend en React/Vite y backend en Node/Express.
+Marketplace local para Guinea Ecuatorial. El frontend es React/Vite; Supabase gestiona PostgreSQL, autenticación, almacenamiento y chat en tiempo real. Vercel se conserva como hosting del frontend.
 
-## Trabajar con Codex
+## Desarrollo local
 
-Este repositorio se trabaja directamente desde la rama `main`.
+Requisitos: Node.js y npm.
 
-Flujo recomendado:
-
-1. Pedir a Codex el cambio en lenguaje normal.
-2. Dejar que Codex revise los archivos necesarios antes de editar.
-3. Probar la app localmente.
-4. Revisar los cambios con Git.
-5. Subir a GitHub cuando el cambio esté listo.
-
-Ejemplos de peticiones utiles:
-
-```text
-revisa la app y dime que errores ves
-```
-
-```text
-añade esta funcion en la app
-```
-
-```text
-arregla el fallo que sale al iniciar sesion
-```
-
-```text
-prepara el commit con los cambios
-```
-
-## Requisitos
-
-- Node.js
-- npm
-- MongoDB local o una URL de MongoDB externa
-
-El backend intenta conectar por defecto a:
-
-```text
-mongodb://127.0.0.1:27017/maqueti
-```
-
-## Instalacion
-
-Desde la raiz del proyecto:
+1. Instala las dependencias del frontend:
 
 ```bash
-npm install
+npm --prefix frontend install
 ```
 
-Esto instala las dependencias del backend. El frontend se instala y construye desde su carpeta o desde el comando `npm run build`.
+2. Copia `frontend/.env.example` a `frontend/.env.local` y completa la URL y la clave publishable de tu proyecto Supabase. `.env.local` está excluido de Git.
 
-## Desarrollo
-
-Para arrancar frontend y backend a la vez:
-
-```bash
-npm run dev
-```
-
-Puertos usados por defecto:
-
-- Frontend: `http://localhost:5173`
-- Backend: `http://localhost:3005`
-
-Si solo quieres arrancar el frontend:
+3. Arranca la web:
 
 ```bash
 npm --prefix frontend run dev
 ```
 
-Si solo quieres arrancar el backend:
+Las migraciones versionadas están en `supabase/migrations/`.
 
-```bash
-PORT=3005 npm run backend
-```
+## Supabase
 
-## Variables de entorno
+El proyecto MAQUETI usa el plan gratuito y está separado de MIS_FINANZAS. Se migraron el esquema, políticas RLS, Storage, Realtime y los datos disponibles. La copia de MongoDB se mantiene intacta como respaldo; no borres Mongo ni Render hasta verificar la transición completa.
 
-Copia los archivos de ejemplo y rellena los valores reales:
+Para que las cuentas antiguas se enlacen con sus datos, deben crear acceso en Supabase con el mismo correo y verificarlo. Mantén activada la confirmación de correo. El enlace se hace solo después de confirmar la dirección; los hashes antiguos no se exponen al navegador.
 
-```bash
-cp .env.example .env
-cp frontend/.env.example frontend/.env
-```
+Google necesita configuración adicional en Supabase: activar Google en Authentication > Sign In / Providers y añadir las credenciales OAuth del proyecto. Después configura `VITE_GOOGLE_CLIENT_ID` en local y en Vercel. Sin esa configuración, la entrada por email sigue disponible y Google se muestra como pendiente.
 
-Variables principales del backend:
+## Vercel
 
-- `PORT`: puerto del backend.
-- `MONGODB_URI`: conexion de MongoDB.
-- `JWT_SECRET`: clave privada para tokens.
-- `GOOGLE_CLIENT_ID`: cliente de Google OAuth.
-- `WEBAUTHN_RP_ID`: dominio para passkeys.
-- `WEBAUTHN_ORIGIN`: origen permitido para passkeys.
-- `CLIENT_ORIGINS`: dominios permitidos por CORS, separados por comas.
-
-Variables principales del frontend:
-
-- `VITE_API_URL`: URL del backend.
-- `VITE_GOOGLE_CLIENT_ID`: cliente de Google OAuth.
-- `VITE_CLOUDINARY_CLOUD_NAME`: nombre de Cloudinary.
-- `VITE_CLOUDINARY_UPLOAD_PRESET`: preset de subida de Cloudinary.
-
-## Despliegue recomendado
-
-### Vercel frontend
-
-Configura Vercel apuntando a la carpeta `frontend`.
+Vercel sigue alojando únicamente el frontend. Configuración de compilación:
 
 - Root Directory: `frontend`
 - Build Command: `npm run build`
 - Output Directory: `dist`
 
-Variables en Vercel:
+Variables del frontend:
 
 ```text
-VITE_API_URL=https://tu-backend.onrender.com
+VITE_SUPABASE_URL=https://jmarhqzsvidibhrvcomm.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=...
 VITE_GOOGLE_CLIENT_ID=...
-VITE_CLOUDINARY_CLOUD_NAME=...
-VITE_CLOUDINARY_UPLOAD_PRESET=...
 ```
 
-### Render backend
+No se ha hecho `git push` ni se ha desplegado ningún cambio en Vercel.
 
-Configura Render apuntando a la raiz del repositorio.
+## Respaldo temporal
 
-- Build Command: `npm install`
-- Start Command: `npm start`
-
-Variables en Render:
-
-```text
-NODE_ENV=production
-APP_NAME=MAQUETI
-MONGODB_URI=mongodb+srv://...
-JWT_SECRET=...
-GOOGLE_CLIENT_ID=...
-WEBAUTHN_RP_ID=tu-dominio.vercel.app
-WEBAUTHN_ORIGIN=https://tu-dominio.vercel.app
-CLIENT_ORIGINS=https://tu-dominio.vercel.app
-FREE_PRODUCT_LIMIT=5
-```
-
-### MongoDB Atlas
-
-El backend usa `MONGODB_URI`. En local puedes usar `.env`; en Render debes configurarlo como variable segura del servicio.
-
-## Comandos utiles
-
-Construir frontend:
-
-```bash
-npm run build
-```
-
-Arrancar backend en modo produccion:
-
-```bash
-npm start
-```
-
-Ver estado de Git:
-
-```bash
-git status
-```
-
-## Notas
-
-- No crear una carpeta `MAQUETI` dentro de otra carpeta `MAQUETI`.
-- Trabajar siempre desde la raiz real del proyecto.
-- No subir archivos `.env` con claves reales.
+El backend Express y MongoDB se conservan en el repositorio para recuperación mientras se prueban acceso, publicación, tiendas y chat en Supabase. La app actual ya no los usa en sus flujos activos. No guardes claves de servicio Supabase en el frontend ni en variables `VITE_*`.

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { getApiUrl, parseJsonResponse, resolveImageSrc, fetchProductById } from "../services/api";
+import { createOrGetConversation, fetchProductById, fetchPublicProfileById, getCurrentProfile, resolveImageSrc } from "../services/api";
 import { priceLabel } from "../services/format";
 
 const normalizeSellerName = (value) => {
@@ -22,12 +22,8 @@ const getSellerName = (product) => {
 const fetchSellerNameByUserId = async (userId) => {
   if (!userId) return "";
   try {
-    const res = await fetch(`${getApiUrl()}/api/users`);
-    const data = await parseJsonResponse(res);
-    if (!res.ok) return "";
-    const users = Array.isArray(data?.users) ? data.users : [];
-    const seller = users.find((u) => String(u.id) === String(userId));
-    return normalizeSellerName(seller?.name);
+    const data = await fetchPublicProfileById(userId);
+    return normalizeSellerName(data?.user?.name);
   } catch {
     return "";
   }
@@ -102,31 +98,14 @@ export default function ProductDetailPage({ products, toggleFavorite, favorites,
   const handleContactSeller = async () => {
     setContactMessage("");
     try {
-      const apiUrl = getApiUrl();
-      const token = localStorage.getItem("token") || "";
-      if (!token) {
+      if (!(await getCurrentProfile())) {
         onRequireAuth?.();
         return;
       }
-
-      const res = await fetch(`${apiUrl}/api/conversations`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ productId: product.id }),
-      });
-      const data = await parseJsonResponse(res);
-      if (!res.ok) throw new Error(data?.message || "No se pudo iniciar la conversación");
-
+      const data = await createOrGetConversation(product.id);
       navigate(`/chats/${data.conversation.id}`);
     } catch (e) {
-      if (e?.nonJson) {
-        setContactMessage("Respuesta inesperada del servidor. Revisa que VITE_API_URL apunte al backend.");
-      } else {
-        setContactMessage(e?.message || "No se pudo contactar con el vendedor");
-      }
+      setContactMessage(e?.message || "No se pudo contactar con el vendedor");
     }
   };
 

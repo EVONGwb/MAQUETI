@@ -128,9 +128,13 @@ export default function AuthPrompt({
             </form>
 
             <div className="ap-providers" ref={providersRef}>
-              <div className="ap-provider">
-                <GoogleLogin onSuccess={onGoogleSuccess} onError={onGoogleError} />
-              </div>
+              {import.meta.env.VITE_GOOGLE_CLIENT_ID ? (
+                <div className="ap-provider">
+                  <GoogleLogin onSuccess={onGoogleSuccess} onError={onGoogleError} />
+                </div>
+              ) : (
+                <div className="ap-hint">Google volverá a estar disponible al conectar sus credenciales en Supabase.</div>
+              )}
               {mode === "login" ? (
                 <button className="ap-provider-btn" type="button" onClick={onPasskey}>
                   Entrar con huella

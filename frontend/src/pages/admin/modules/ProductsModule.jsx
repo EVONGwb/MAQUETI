@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { adminDeleteProduct, adminFetchProducts, adminUpdateProduct } from "../../../services/api.js";
-import { priceLabel } from "../../../services/format.js";
+import { euroToFcfa, fcfaToEuro, priceLabel } from "../../../services/format.js";
 
 export default function ProductsModule({ token }) {
   const [loading, setLoading] = useState(false);
@@ -51,7 +51,7 @@ export default function ProductsModule({ token }) {
     if (!selected) return;
     setDraft({
       title: selected.title || "",
-      price: selected.price === undefined || selected.price === null ? "" : String(selected.price),
+      price: selected.price === undefined || selected.price === null ? "" : String(euroToFcfa(selected.price)),
       stock: selected.stock === undefined || selected.stock === null ? "" : String(selected.stock),
       status: selected.status || "published",
       category: selected.category || "Otros",
@@ -70,7 +70,7 @@ export default function ProductsModule({ token }) {
     try {
       const payload = {
         title: draft.title,
-        price: draft.price === "" ? undefined : Number(draft.price),
+        price: draft.price === "" ? undefined : fcfaToEuro(draft.price),
         stock: draft.stock === "" ? null : Number(draft.stock),
         status: draft.status,
         category: draft.category,
@@ -186,7 +186,7 @@ export default function ProductsModule({ token }) {
               </select>
             </div>
             <div className="admin-field">
-              <div className="admin-label">Precio</div>
+              <div className="admin-label">Precio (FCFA)</div>
               <input value={draft.price} onChange={(e) => setDraft((d) => ({ ...d, price: e.target.value }))} inputMode="decimal" />
             </div>
             <div className="admin-field">

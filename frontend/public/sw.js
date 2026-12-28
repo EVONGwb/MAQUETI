@@ -2,7 +2,6 @@ const CACHE = "maqueti-pwa-v2";
 
 const isCacheable = (url) => {
   if (url.origin !== self.location.origin) return false;
-  if (url.pathname.startsWith("/api/")) return false;
   if (url.pathname.startsWith("/uploads/")) return false;
   return true;
 };

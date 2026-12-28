@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Image as ImageIcon, Send, X } from "lucide-react";
-import { io } from "socket.io-client";
-import { getApiUrl, getConversationById, getConversationMessages, getUserConversations, markConversationAsRead, resolveImageSrc, sendConversationMessage } from "../services/api";
+import { getConversationById, getConversationMessages, getUserConversations, markConversationAsRead, resolveImageSrc, sendConversationMessage, subscribeToConversation } from "../services/api";
 import { priceLabel } from "../services/format";
 
 export function ChatListPage({ token, user }) {
@@ -18,11 +17,7 @@ export function ChatListPage({ token, user }) {
         const data = await getUserConversations(token);
         setConversations(data.conversations || []);
       } catch (err) {
-        if (err?.nonJson) {
-          setError("Respuesta inesperada del servidor. Revisa que VITE_API_URL apunte al backend.");
-        } else {
-          setError(err.message);
-        }
+        setError(err.message);
       } finally {
         setLoading(false);
       }
@@ -83,7 +78,6 @@ export function ChatDetailPage({ token, user }) {
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const [previewImage, setPreviewImage] = useState(null);
-  const socketRef = useRef(null);
 
   const fetchChat = async () => {
     try {
@@ -102,23 +96,14 @@ export function ChatDetailPage({ token, user }) {
 
   useEffect(() => {
     if (!token || !id) return;
-    const socket = io(getApiUrl(), { auth: { token } });
-    socketRef.current = socket;
-
-    socket.on("connect", () => {
-      socket.emit("join_conversation", { conversationId: id });
+    return subscribeToConversation(id, async () => {
+      try {
+        const data = await getConversationMessages(id, token);
+        setMessages(data.messages || []);
+      } catch (error) {
+        console.error("No se pudieron actualizar los mensajes", error);
+      }
     });
-
-    socket.on("receive_message", (msg) => {
-      if (!msg || String(msg.conversationId) !== String(id)) return;
-      setMessages((prev) => (prev.some((m) => String(m.id) === String(msg.id)) ? prev : [...prev, msg]));
-    });
-
-    return () => {
-      socket.off("receive_message");
-      socket.disconnect();
-      socketRef.current = null;
-    };
   }, [token, id]);
 
   useEffect(() => {
@@ -148,31 +133,15 @@ export function ChatDetailPage({ token, user }) {
 
     setSending(true);
     try {
-      if (images.length === 0 && socketRef.current && text.trim()) {
-        const payload = { conversationId: id, text: text.trim() };
-        await new Promise((resolve, reject) => {
-          socketRef.current.emit("send_message", payload, (ack) => {
-            if (ack?.ok) return resolve();
-            return reject(new Error(ack?.message || "No se pudo enviar el mensaje"));
-          });
-        });
-        setText("");
-        markConversationAsRead(id, token).catch(() => {});
-      } else {
-        const data = await sendConversationMessage(id, token, { text, images });
-        if (data?.message) {
-          setMessages((prev) => (prev.some((m) => String(m.id) === String(data.message.id)) ? prev : [...prev, data.message]));
-        }
-        setText("");
-        setImages([]);
+      const data = await sendConversationMessage(id, token, { text, images });
+      if (data?.message) {
+        setMessages((prev) => (prev.some((m) => String(m.id) === String(data.message.id)) ? prev : [...prev, data.message]));
       }
+      setText("");
+      setImages([]);
 
     } catch (err) {
-      if (err?.nonJson) {
-        alert("Respuesta inesperada del servidor. Revisa que VITE_API_URL apunte al backend.");
-      } else {
-        alert(err.message);
-      }
+      alert(err.message);
     } finally {
       setSending(false);
     }

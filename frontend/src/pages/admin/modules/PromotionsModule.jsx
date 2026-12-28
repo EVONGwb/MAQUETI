@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { adminFetchPromotions, adminGetPromotionConfig, adminPatchPromotion, adminPatchPromotionConfig } from "../../../services/api.js";
-import { priceLabel } from "../../../services/format.js";
+import { euroPriceLabel } from "../../../services/format.js";
 
 const hoursLabel = (h) => {
   const n = Number(h);
@@ -145,7 +145,7 @@ export default function PromotionsModule({ token }) {
                   <td>{p.productId}</td>
                   <td>{p.userId}</td>
                   <td>{p.promotionType}</td>
-                  <td>{priceLabel((Number(p.priceCents) || 0) / 100)}</td>
+                  <td>{euroPriceLabel((Number(p.priceCents) || 0) / 100)}</td>
                   <td>{p.status}</td>
                 </tr>
               ))}
@@ -180,7 +180,7 @@ export default function PromotionsModule({ token }) {
             </div>
             <div className="admin-field">
               <div className="admin-label">Precio</div>
-              <div className="admin-value">{priceLabel((Number(selected.priceCents) || 0) / 100)}</div>
+              <div className="admin-value">{euroPriceLabel((Number(selected.priceCents) || 0) / 100)}</div>
             </div>
             {selected.category ? (
               <div className="admin-field">
@@ -212,14 +212,14 @@ export default function PromotionsModule({ token }) {
 
       <section className="admin-panel">
         <div className="admin-panel-head">
-          <div className="admin-panel-title">Precios y límites</div>
+          <div className="admin-panel-title">Precios y límites (EUR)</div>
         </div>
 
         <div className="admin-form">
           <div className="admin-muted">
-            {`Home ${priceLabel((Number(pricing.home?.priceCents) || 0) / 100)} · Category ${priceLabel((Number(pricing.category?.priceCents) || 0) / 100)} · Search ${priceLabel(
+            {`Home ${euroPriceLabel((Number(pricing.home?.priceCents) || 0) / 100)} · Category ${euroPriceLabel((Number(pricing.category?.priceCents) || 0) / 100)} · Search ${euroPriceLabel(
               (Number(pricing.search?.priceCents) || 0) / 100
-            )} · Boost ${priceLabel((Number(pricing.boost?.priceCents) || 0) / 100)}`}
+            )} · Boost ${euroPriceLabel((Number(pricing.boost?.priceCents) || 0) / 100)}`}
           </div>
           <div className="admin-field">
             <div className="admin-label">Pricing (JSON)</div>

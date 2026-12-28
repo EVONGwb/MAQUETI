@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { Routes, Route, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
-import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { Home, Search, PlusSquare, User, Package, Store as StoreIcon, LogOut, Fingerprint, RefreshCcw, ChevronLeft, ChevronRight, Star, Heart, MessageCircle, Send, Image as ImageIcon, X } from "lucide-react";
 import HomePage from "./src/pages/Home";
 import HomeUnicornReal from "./src/pages/HomeUnicornReal";
@@ -9,7 +8,6 @@ import ProductDetailPage from "./src/pages/ProductDetail";
 import { ChatListPage, ChatDetailPage } from "./src/pages/ChatPage";
 import BottomNav from "./src/components/BottomNav";
 import AuthPrompt from "./src/components/AuthPrompt";
-import InstallPrompt from "./src/components/InstallPrompt";
 import StoreHub from "./src/pages/StoreHub";
 import PublicStorePage from "./src/pages/PublicStore";
 import ProfilePage from "./src/pages/Profile";
@@ -19,8 +17,9 @@ import AdminDashboard from "./src/pages/admin/AdminDashboard";
 import AdminManage from "./src/pages/admin/AdminManage";
 import AdminSettingsAudit from "./src/pages/admin/AdminSettingsAudit";
 import GlobalSearchHeader from "./src/components/GlobalSearchHeader";
-import { fetchPromotedProducts, getApiUrl, parseJsonResponse, resolveImageSrc } from "./src/services/api";
-import { priceLabel } from "./src/services/format";
+import { createOrGetConversation, createProduct, fetchMyProducts as loadMyProducts, fetchProducts, fetchPromotedProducts, getConversationById, getConversationMessages, getCurrentProfile, getUserConversations, markConversationAsRead, resolveImageSrc as resolveMediaSrc, sendConversationMessage, uploadProductImage } from "./src/services/api";
+import { requireSupabase } from "./src/services/supabase";
+import { fcfaToEuro, priceLabel } from "./src/services/format";
 
 const decodeJwtPayload = (token) => {
   try {
@@ -92,7 +91,7 @@ const HomeView = ({ products, search, setSearch, categories, activeCategory, set
     if (!imageUrl) return "https://via.placeholder.com/300";
     if (typeof imageUrl !== "string") return "https://via.placeholder.com/300";
     if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) return imageUrl;
-    return `${getApiUrl()}${imageUrl}`;
+    return resolveMediaSrc(imageUrl);
   };
   
   // Custom categories mapping with icons
@@ -471,31 +470,14 @@ const ProductDetailView = ({ products, toggleFavorite, favorites, onRequireAuth 
   const handleContactSeller = async () => {
     setContactMessage("");
     try {
-      const apiUrl = getApiUrl();
-      const token = localStorage.getItem("token") || "";
-      if (!token) {
+      if (!(await getCurrentProfile())) {
         onRequireAuth?.();
         return;
       }
-
-      const res = await fetch(`${apiUrl}/api/conversations`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ productId: product.id })
-      });
-      const data = await parseJsonResponse(res);
-      if (!res.ok) throw new Error(data?.message || "No se pudo iniciar la conversación");
-
+      const data = await createOrGetConversation(product.id);
       navigate(`/chats/${data.conversation.id}`);
     } catch (e) {
-      if (e?.nonJson) {
-        setContactMessage("Respuesta inesperada del servidor. Revisa que VITE_API_URL apunte al backend.");
-      } else {
-        setContactMessage(e?.message || "No se pudo contactar con el vendedor");
-      }
+      setContactMessage(e?.message || "No se pudo contactar con el vendedor");
     }
   };
 
@@ -554,19 +536,10 @@ const ChatListView = ({ token, user }) => {
   useEffect(() => {
     const fetchConversations = async () => {
       try {
-        const apiUrl = getApiUrl();
-        const res = await fetch(`${apiUrl}/api/conversations`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        const data = await parseJsonResponse(res);
-        if (!res.ok) throw new Error(data.message || "Error al cargar chats");
+        const data = await getUserConversations(token);
         setConversations(data.conversations || []);
       } catch (err) {
-        if (err?.nonJson) {
-          setError("Respuesta inesperada del servidor. Revisa que VITE_API_URL apunte al backend.");
-        } else {
-          setError(err.message);
-        }
+        setError(err.message);
       } finally {
         setLoading(false);
       }
@@ -625,26 +598,11 @@ const ChatDetailView = ({ token, user }) => {
 
   const fetchChat = async () => {
     try {
-      const apiUrl = getApiUrl();
-      const [convRes, msgRes] = await Promise.all([
-        fetch(`${apiUrl}/api/conversations/${id}`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${apiUrl}/api/conversations/${id}/messages`, { headers: { Authorization: `Bearer ${token}` } })
-      ]);
-      
-      const convJson = await parseJsonResponse(convRes);
-      if (!convRes.ok) throw new Error(convJson?.message || "Error al cargar la conversación");
-
-      const msgJson = await parseJsonResponse(msgRes);
-      if (!msgRes.ok) throw new Error(msgJson?.message || "Error al cargar los mensajes");
+      const [convJson, msgJson] = await Promise.all([getConversationById(id, token), getConversationMessages(id, token)]);
       
       setConvData(convJson.conversation);
       setMessages(msgJson.messages || []);
-      
-      // Marcar leídos
-      fetch(`${apiUrl}/api/conversations/${id}/read`, { 
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      markConversationAsRead(id, token).catch(() => undefined);
       
     } catch (err) {
       console.error(err);
@@ -681,29 +639,12 @@ const ChatDetailView = ({ token, user }) => {
     
     setSending(true);
     try {
-      const apiUrl = getApiUrl();
-      const formData = new FormData();
-      if (text.trim()) formData.append("text", text);
-      images.forEach(img => formData.append("images", img));
-
-      const res = await fetch(`${apiUrl}/api/conversations/${id}/messages`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData
-      });
-
-      const data = await parseJsonResponse(res);
-      if (!res.ok) throw new Error(data?.message || "Error al enviar mensaje");
-      
+      await sendConversationMessage(id, token, { text, images });
       setText("");
       setImages([]);
       await fetchChat();
     } catch (err) {
-      if (err?.nonJson) {
-        alert("Respuesta inesperada del servidor. Revisa que VITE_API_URL apunte al backend.");
-      } else {
-        alert(err.message);
-      }
+      alert(err.message);
     } finally {
       setSending(false);
     }
@@ -714,8 +655,6 @@ const ChatDetailView = ({ token, user }) => {
 
   const isBuyer = String(convData.buyerId) === String(user?.id);
   const otherName = isBuyer ? convData.sellerName : convData.buyerName;
-  const apiUrl = getApiUrl();
-
   return (
     <div className="chat-layout" style={{display: 'flex', flexDirection: 'column', height: '100%'}}>
       <div className="chat-header" style={{padding: '15px', borderBottom: '1px solid #eee', display: 'flex', alignItems: 'center', gap: '15px', background: '#fff', position: 'sticky', top: 0, zIndex: 10}}>
@@ -751,10 +690,10 @@ const ChatDetailView = ({ token, user }) => {
                     {msg.images.map((img, i) => (
                       <img 
                         key={i} 
-                        src={`${apiUrl}${img}`} 
+                        src={resolveMediaSrc(img)}
                         alt="adjunto" 
                         style={{width: '100px', height: '100px', objectFit: 'cover', borderRadius: '8px', cursor: 'pointer'}}
-                        onClick={() => setPreviewImage(`${apiUrl}${img}`)}
+                        onClick={() => setPreviewImage(resolveMediaSrc(img))}
                       />
                     ))}
                   </div>
@@ -922,9 +861,6 @@ const AddProductView = ({ token, onCreated }) => {
   const [touched, setTouched] = useState({ title: false, price: false });
   const navigate = useNavigate();
 
-  const CLOUDINARY_CLOUD_NAME = (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || "").trim();
-  const CLOUDINARY_UPLOAD_PRESET = (import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || "").trim();
-
   const handleImageChange = (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
@@ -996,30 +932,6 @@ const AddProductView = ({ token, onCreated }) => {
     });
   };
 
-  const uploadImageToCloudinary = async (file) => {
-    if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_UPLOAD_PRESET) {
-      throw new Error("Falta configurar Cloudinary (VITE_CLOUDINARY_CLOUD_NAME y VITE_CLOUDINARY_UPLOAD_PRESET)");
-    }
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
-      method: "POST",
-      body: formData,
-    });
-    const data = await res.json();
-
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `No se pudo subir la imagen (cloud: ${CLOUDINARY_CLOUD_NAME}, preset: ${CLOUDINARY_UPLOAD_PRESET})`);
-    }
-    if (!data?.secure_url) {
-      throw new Error("No se pudo obtener la URL de la imagen");
-    }
-    return data.secure_url;
-  };
-
   const handleCreate = async (e) => {
     e.preventDefault();
     setUploading(true);
@@ -1039,21 +951,14 @@ const AddProductView = ({ token, onCreated }) => {
       const filesToUpload = images.map((x) => x?.file).filter(Boolean).slice(0, 5);
       const uploadedUrls = [];
       for (const file of filesToUpload) {
-        const url = await uploadImageToCloudinary(file);
+        const url = await uploadProductImage(file);
         if (!url) throw new Error("No se pudo subir la imagen");
         uploadedUrls.push(url);
       }
 
-      const apiUrl = getApiUrl();
-      const response = await fetch(`${apiUrl}/api/products`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      const data = await createProduct({
           title: cleanTitle,
-          price: priceValue,
+          price: fcfaToEuro(priceValue),
           description: description || null,
           stock: stock === "" ? null : Number(stock),
           category,
@@ -1062,17 +967,8 @@ const AddProductView = ({ token, onCreated }) => {
           location: finalLocation || null,
           sku: sku || null,
           imageUrl: uploadedUrls[0] || null,
-          imageUrls: uploadedUrls.length ? uploadedUrls : null
-        }),
+          imageUrls: uploadedUrls.length ? uploadedUrls : null,
       });
-      
-      const data = await response.json();
-      if (!response.ok) {
-        if (data?.code === "PRODUCT_LIMIT_REACHED") {
-          setLimitInfo({ limit: data?.limit || null });
-        }
-        throw new Error(data?.message);
-      }
       
       setMessage(data.message || "Producto creado");
       setTitle("");
@@ -1090,6 +986,7 @@ const AddProductView = ({ token, onCreated }) => {
       await Promise.resolve(onCreated?.());
       navigate("/profile");
     } catch (err) {
+      if (err?.code === "P0001" || String(err?.message || "").includes("product_limit_reached")) setLimitInfo({ limit: 10 });
       setMessage(err?.message || "Error al crear producto");
     } finally {
       setUploading(false);
@@ -1159,7 +1056,7 @@ const AddProductView = ({ token, onCreated }) => {
         <div className="post-preview-info">
           <div className="post-preview-title">{cleanTitle || "Título del producto"}</div>
           <div className="post-preview-meta">
-            <span className="post-preview-price">{Number.isFinite(priceValue) && priceValue > 0 ? priceLabel(priceValue) : "€0"}</span>
+            <span className="post-preview-price">{Number.isFinite(priceValue) && priceValue > 0 ? priceLabel(fcfaToEuro(priceValue)) : "0 FCFA"}</span>
             <span className="post-preview-dot">•</span>
             <span className="post-preview-cat">{catLabel || "Otros"}</span>
           </div>
@@ -1249,7 +1146,7 @@ const AddProductView = ({ token, onCreated }) => {
               <div className="post-field">
                 <div className="post-label">Precio</div>
                 <div className="post-money">
-                  <span className="post-money-prefix">€</span>
+                  <span className="post-money-prefix">FCFA</span>
                   <input
                     className="post-input"
                     value={price}
@@ -1409,55 +1306,16 @@ function App() {
     setError("");
   };
 
-  const fetchAllProducts = async () => {
-    const apiUrl = getApiUrl();
-    const res = await fetch(`${apiUrl}/api/products`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.message || "Error al obtener productos");
-    return data.products || [];
-  };
-
-  const fetchMyProducts = async (tkn, userId) => {
-    const apiUrl = getApiUrl();
-    const res = await fetch(`${apiUrl}/api/products?userId=${userId}`, { headers: { Authorization: `Bearer ${tkn}` } });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.message || "Error al obtener productos");
-    return data.products || [];
-  };
-
   const refreshData = async (tkn, usr) => {
     setLoading(true);
     setError("");
     try {
-      const all = await fetchAllProducts();
-      setProducts(all);
+      const { products: all } = await fetchProducts();
+      setProducts(all || []);
       if (tkn && usr?.id) {
-        const mine = await fetchMyProducts(tkn, usr.id);
+        const [mine, profile] = await Promise.all([loadMyProducts(), getCurrentProfile()]);
         setMyProducts(mine);
-        try {
-          const meRes = await fetch(`${getApiUrl()}/api/users/me`, {
-            headers: { Authorization: `Bearer ${tkn}` },
-          });
-          const meData = await parseJsonResponse(meRes);
-          if (meRes.ok && meData?.user) {
-            setUser(meData.user);
-            try {
-              localStorage.setItem("userName", meData.user.name || "");
-              localStorage.setItem("userIsAdmin", String(Boolean(meData.user.isAdmin)));
-              localStorage.setItem("userStoreSubscriptionStatus", String(meData.user.storeSubscriptionStatus || "none"));
-              localStorage.setItem("userStorePlan", meData.user.storePlan ? String(meData.user.storePlan) : "");
-              localStorage.setItem("userStoreSubscriptionEndsAt", meData.user.storeSubscriptionEndsAt ? String(Number(meData.user.storeSubscriptionEndsAt)) : "");
-              localStorage.setItem("userStorePaymentsUnlocked", String(Boolean(meData.user.storePaymentsUnlocked)));
-              localStorage.setItem("userAvatarUrl", meData.user.avatarUrl ? String(meData.user.avatarUrl) : "");
-              localStorage.setItem("userBannerUrl", meData.user.bannerUrl ? String(meData.user.bannerUrl) : "");
-              localStorage.setItem("userThemeColor", meData.user.themeColor ? String(meData.user.themeColor) : "");
-            } catch {
-              undefined;
-            }
-          }
-        } catch {
-          undefined;
-        }
+        if (profile) setUser(profile);
       } else {
         setMyProducts([]);
       }
@@ -1469,73 +1327,55 @@ function App() {
   };
 
   useEffect(() => {
-    const storedToken = localStorage.getItem("token") || "";
-    const storedEmail = localStorage.getItem("userEmail") || "";
-    const storedId = localStorage.getItem("userId") || "";
-    const storedName = localStorage.getItem("userName") || "";
-    const storedIsAdmin = localStorage.getItem("userIsAdmin") || "";
-    const storedStoreSubscriptionStatus = localStorage.getItem("userStoreSubscriptionStatus") || "";
-    const storedStorePlan = localStorage.getItem("userStorePlan") || "";
-    const storedStoreSubscriptionEndsAt = localStorage.getItem("userStoreSubscriptionEndsAt") || "";
-    const storedStorePaymentsUnlocked = localStorage.getItem("userStorePaymentsUnlocked") || "";
-    const storedAvatarUrl = localStorage.getItem("userAvatarUrl") || "";
-    const storedBannerUrl = localStorage.getItem("userBannerUrl") || "";
-    const storedThemeColor = localStorage.getItem("userThemeColor") || "";
-
-    if (storedToken && !isJwtExpired(storedToken)) {
-      setIsLogged(true);
-      setToken(storedToken);
-      const u = {
-        id: storedId ? Number(storedId) : null,
-        email: storedEmail,
-        name: storedName,
-        isAdmin: storedIsAdmin === "true",
-        storeSubscriptionStatus: storedStoreSubscriptionStatus || "none",
-        storePlan: storedStorePlan || null,
-        storeSubscriptionEndsAt: storedStoreSubscriptionEndsAt ? Number(storedStoreSubscriptionEndsAt) : null,
-        storePaymentsUnlocked: storedStorePaymentsUnlocked === "true",
-        avatarUrl: storedAvatarUrl || null,
-        bannerUrl: storedBannerUrl || null,
-        themeColor: storedThemeColor || null,
-      };
-      setUser(u);
-      refreshData(storedToken, u);
-      return;
-    }
-
+    let active = true;
     localStorage.removeItem("token");
-    localStorage.removeItem("userEmail");
-    localStorage.removeItem("userId");
-    localStorage.removeItem("userName");
-    localStorage.removeItem("userIsAdmin");
-    localStorage.removeItem("userStoreSubscriptionStatus");
-    localStorage.removeItem("userStorePlan");
-    localStorage.removeItem("userStoreSubscriptionEndsAt");
-    localStorage.removeItem("userStorePaymentsUnlocked");
-    localStorage.removeItem("userAvatarUrl");
-    localStorage.removeItem("userBannerUrl");
-    localStorage.removeItem("userThemeColor");
-    refreshData("", null);
+    const client = requireSupabase();
+    const hydrate = async (session) => {
+      if (!active) return;
+      if (!session) {
+        setIsLogged(false);
+        setToken("");
+        setUser(null);
+        await refreshData("", null);
+        return;
+      }
+      setToken(session.access_token);
+      try {
+        const profile = await getCurrentProfile();
+        if (!active) return;
+        if (!profile) {
+          setIsLogged(false);
+          setUser(null);
+          setError("Verifica el correo de tu cuenta para activar el perfil de MAQUETI.");
+          return;
+        }
+        setIsLogged(true);
+        setUser(profile);
+        await refreshData(session.access_token, profile);
+      } catch (authError) {
+        if (active) setError(authError?.message || "No se pudo cargar tu cuenta");
+      }
+    };
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      window.setTimeout(() => { void hydrate(session); }, 0);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  const onAuthSuccess = async (data) => {
-    if (!data?.token || !data?.user) return;
-    localStorage.setItem("token", data.token);
-    localStorage.setItem("userEmail", data.user.email);
-    localStorage.setItem("userId", String(data.user.id));
-    localStorage.setItem("userName", data.user.name || "");
-    localStorage.setItem("userIsAdmin", String(Boolean(data.user.isAdmin)));
-    localStorage.setItem("userStoreSubscriptionStatus", String(data.user.storeSubscriptionStatus || "none"));
-    localStorage.setItem("userStorePlan", data.user.storePlan ? String(data.user.storePlan) : "");
-    localStorage.setItem("userStoreSubscriptionEndsAt", data.user.storeSubscriptionEndsAt ? String(Number(data.user.storeSubscriptionEndsAt)) : "");
-    localStorage.setItem("userStorePaymentsUnlocked", String(Boolean(data.user.storePaymentsUnlocked)));
-    localStorage.setItem("userAvatarUrl", data.user.avatarUrl ? String(data.user.avatarUrl) : "");
-    localStorage.setItem("userBannerUrl", data.user.bannerUrl ? String(data.user.bannerUrl) : "");
-    localStorage.setItem("userThemeColor", data.user.themeColor ? String(data.user.themeColor) : "");
-    setToken(data.token);
-    setUser(data.user);
+  const onAuthSuccess = async (session) => {
+    if (!session?.access_token) return;
+    const profile = await getCurrentProfile();
+    if (!profile) {
+      setError("Verifica tu correo para vincular tu perfil y tus publicaciones anteriores.");
+      return;
+    }
+    setToken(session.access_token);
+    setUser(profile);
     setIsLogged(true);
-    await refreshData(data.token, data.user);
+    await refreshData(session.access_token, profile);
     closeAuth();
     let redirectTo = "/";
     try {
@@ -1550,15 +1390,9 @@ function App() {
 
   const handleGoogleSuccess = async (credentialResponse) => {
     try {
-      const apiUrl = getApiUrl();
-      const res = await fetch(`${apiUrl}/api/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credential: credentialResponse.credential }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Error al iniciar sesión");
-      await onAuthSuccess(data);
+      const { data, error: authError } = await requireSupabase().auth.signInWithIdToken({ provider: "google", token: credentialResponse.credential });
+      if (authError) throw authError;
+      await onAuthSuccess(data.session);
     } catch (e) {
       setError(e?.message || "Error al iniciar sesión");
     }
@@ -1567,15 +1401,9 @@ function App() {
   const handlePasswordLogin = async ({ email, password }) => {
     setError("");
     try {
-      const apiUrl = getApiUrl();
-      const res = await fetch(`${apiUrl}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Error al iniciar sesión");
-      await onAuthSuccess(data);
+      const { data, error: authError } = await requireSupabase().auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+      if (authError) throw new Error(`${authError.message}. Si ya tenías una cuenta, regístrate con el mismo correo y confirma el mensaje de verificación para recuperar tus datos.`);
+      await onAuthSuccess(data.session);
     } catch (e) {
       const msg = e?.message || "Error al iniciar sesión";
       setError(msg);
@@ -1586,15 +1414,13 @@ function App() {
   const handlePasswordRegister = async ({ name, email, password }) => {
     setError("");
     try {
-      const apiUrl = getApiUrl();
-      const res = await fetch(`${apiUrl}/api/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+      const { data, error: authError } = await requireSupabase().auth.signUp({
+        email: email.trim().toLowerCase(), password,
+        options: { data: { name: String(name || "").trim() }, emailRedirectTo: window.location.origin },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Error al registrarse");
-      await onAuthSuccess(data);
+      if (authError) throw authError;
+      if (data.session) await onAuthSuccess(data.session);
+      else setError("Te hemos enviado un correo. Confirma la dirección para activar la cuenta y vincular tus datos anteriores.");
     } catch (e) {
       const msg = e?.message || "Error al registrarse";
       setError(msg);
@@ -1603,65 +1429,15 @@ function App() {
   };
 
   const handlePasskeyLogin = async () => {
-    setError("");
-    try {
-      const apiUrl = getApiUrl();
-      const optsRes = await fetch(`${apiUrl}/api/auth/webauthn/login/options`);
-      const opts = await optsRes.json();
-      if (!optsRes.ok) throw new Error(opts?.message || "Error al iniciar huella");
-      
-      const { startAuthentication } = await import("@simplewebauthn/browser");
-      const assertion = await startAuthentication(opts);
-      
-      const verifyRes = await fetch(`${apiUrl}/api/auth/webauthn/login/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(assertion),
-      });
-      const data = await verifyRes.json();
-      if (!verifyRes.ok) throw new Error(data?.message || "Error al iniciar sesión con huella");
-      await onAuthSuccess(data);
-    } catch (e) {
-      setError(e?.message || "No se pudo iniciar con huella");
-    }
+    setError("La huella debe volver a registrarse después de la migración. Entra con email o Google.");
   };
 
   const handleRegisterPasskey = async () => {
-    setPasskeyMessage("");
-    try {
-      const apiUrl = getApiUrl();
-      const optsRes = await fetch(`${apiUrl}/api/auth/webauthn/register/options`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const opts = await optsRes.json();
-      if (!optsRes.ok) throw new Error(opts?.message || "Error al iniciar huella");
-      
-      const { startRegistration } = await import("@simplewebauthn/browser");
-      const attestation = await startRegistration(opts);
-      
-      const verifyRes = await fetch(`${apiUrl}/api/auth/webauthn/register/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify(attestation),
-      });
-      const data = await verifyRes.json();
-      if (!verifyRes.ok) throw new Error(data?.message || "Error al registrar huella");
-      setPasskeyMessage(data?.message || "Huella registrada correctamente");
-    } catch (e) {
-      setPasskeyMessage(e?.message || "No se pudo registrar la huella");
-    }
+    setPasskeyMessage("La huella se podrá activar de nuevo después de completar la migración de acceso.");
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("userEmail");
-    localStorage.removeItem("userId");
-    localStorage.removeItem("userName");
-    localStorage.removeItem("userIsAdmin");
-    localStorage.removeItem("userStoreSubscriptionStatus");
-    localStorage.removeItem("userStorePlan");
-    localStorage.removeItem("userStoreSubscriptionEndsAt");
-    localStorage.removeItem("userStorePaymentsUnlocked");
+  const handleLogout = async () => {
+    await requireSupabase().auth.signOut();
     setIsLogged(false);
     setToken("");
     setUser(null);
@@ -1800,7 +1576,6 @@ function App() {
         </Routes>
       </div>
 
-      <InstallPrompt />
       {hideNav ? null : <BottomNav isLogged={isLogged} openAuth={openAuth} />}
       <AuthPrompt
         open={showAuth}

@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
+import { Car, Dumbbell, Gamepad2, Grid2X2, Heart, House, MessageCircle, Package, Shapes, Shirt, Smartphone, Sparkles } from "lucide-react";
 import AppLogo from "../components/AppLogo.jsx";
 import { createOrGetConversation, fetchPromotedProducts, fetchPublicStores, resolveImageSrc } from "../services/api";
 import { priceLabel } from "../services/format";
 import GlobalSearchHeader from "../components/GlobalSearchHeader";
+import InstallPrompt from "../components/InstallPrompt.jsx";
 
 export default function HomePage({ products, search, setSearch, categories, activeCategory, setActiveCategory, loading, error, favorites, toggleFavorite, token, onRequireAuth }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [chatError, setChatError] = useState("");
+  const [sortMode, setSortMode] = useState("recommended");
   const [storesLoading, setStoresLoading] = useState(true);
   const [recommendedStores, setRecommendedStores] = useState([]);
   const [promotedLoading, setPromotedLoading] = useState(true);
@@ -41,20 +44,20 @@ export default function HomePage({ products, search, setSearch, categories, acti
 
   const categoriesData = useMemo(() => {
     const iconMap = {
-      "Electrónica": "📱",
-      "Moda": "👕",
-      "Gaming": "🎮",
-      "Hogar": "🏠",
-      "Motor": "🚗",
-      "Deporte": "⚽",
-      "Belleza": "💄",
-      "Coleccionismo": "🧩",
-      "Otros": "📦",
+      "Electrónica": Smartphone,
+      Moda: Shirt,
+      Gaming: Gamepad2,
+      Hogar: House,
+      Motor: Car,
+      Deporte: Dumbbell,
+      Belleza: Sparkles,
+      Coleccionismo: Shapes,
+      Otros: Package,
     };
-    return categories.map((c) => ({ name: c, icon: iconMap[c] || "✨" }));
+    return categories.map((name) => ({ name, Icon: iconMap[name] || Sparkles }));
   }, [categories]);
 
-  const categoriesAll = useMemo(() => [{ name: "Todas", icon: "✨" }, ...categoriesData], [categoriesData]);
+  const categoriesAll = useMemo(() => [{ name: "Todas", Icon: Grid2X2 }, ...categoriesData], [categoriesData]);
   const selectedCategory = activeCategory || "Todas";
 
   const filteredProducts = useMemo(() => {
@@ -69,16 +72,25 @@ export default function HomePage({ products, search, setSearch, categories, acti
     });
   }, [products, selectedCategory, search]);
 
-  const trendingProducts = useMemo(() => {
-    const list = selectedCategory === "Todas" ? products : products.filter((p) => (p.category || "Otros") === selectedCategory);
-    const featured = list.filter((p) => Boolean(p?.featured || p?.isFeatured));
-    return (featured.length ? featured : list).slice(0, 6);
-  }, [products, selectedCategory]);
+  const discoveryProducts = useMemo(() => {
+    const sortTime = (product) => {
+      const source = product?.createdAt ?? product?.created_at ?? product?.created ?? product?.id;
+      const numeric = Number(source);
+      if (Number.isFinite(numeric) && numeric > 0) return numeric;
+      const parsed = Date.parse(source || "");
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const sortPrice = (product) => {
+      const value = Number(product?.price);
+      return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
+    };
+    const list = [...filteredProducts];
 
-  const recentlyPublishedProducts = useMemo(() => {
-    const list = selectedCategory === "Todas" ? products : products.filter((p) => (p.category || "Otros") === selectedCategory);
-    return [...list].slice(-6).reverse();
-  }, [products, selectedCategory]);
+    if (sortMode === "newest") return list.sort((a, b) => sortTime(b) - sortTime(a));
+    if (sortMode === "price-asc") return list.sort((a, b) => sortPrice(a) - sortPrice(b));
+    if (sortMode === "price-desc") return list.sort((a, b) => sortPrice(b) - sortPrice(a));
+    return list.sort((a, b) => Number(Boolean(b?.featured || b?.isFeatured)) - Number(Boolean(a?.featured || a?.isFeatured)));
+  }, [filteredProducts, sortMode]);
 
   const productSkeletons = useMemo(() => Array.from({ length: 6 }).map((_, i) => ({ id: `sk-${i}` })), []);
   const storeSkeletons = useMemo(() => Array.from({ length: 3 }).map((_, i) => ({ id: `sk-store-${i}` })), []);
@@ -98,11 +110,6 @@ export default function HomePage({ products, search, setSearch, categories, acti
 
   const badgeLabel = (product) => (product?.featured || product?.isFeatured ? "Destacado" : "Nuevo");
 
-  const scrollToId = (id) => {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
   const openProduct = (productId) => {
     navigate(`/product/${productId}`, {
       state: { from: { pathname: location.pathname, search: location.search, hash: location.hash } },
@@ -119,11 +126,7 @@ export default function HomePage({ products, search, setSearch, categories, acti
       const data = await createOrGetConversation(productId, token);
       navigate(`/chats/${data.conversation.id}`);
     } catch (e) {
-      if (e?.nonJson) {
-        setChatError("Respuesta inesperada del servidor. Revisa que VITE_API_URL apunte al backend.");
-      } else {
-        setChatError(e?.message || "No se pudo iniciar la conversación");
-      }
+      setChatError(e?.message || "No se pudo iniciar la conversación");
     }
   };
 
@@ -194,7 +197,7 @@ export default function HomePage({ products, search, setSearch, categories, acti
             <AppLogo className="st-logo-img" alt="MAQUETI" />
           </div>
           <div>
-            <p className="st-brand-kicker">Marketplace urbano</p>
+            <p className="st-brand-kicker"><span aria-hidden="true">🇬🇶</span> Guinea Ecuatorial</p>
             <h1>MAQUETI</h1>
           </div>
         </div>
@@ -211,10 +214,10 @@ export default function HomePage({ products, search, setSearch, categories, acti
       <motion.main className="st-main" variants={stagger} initial="hidden" animate="show">
         <motion.section className="st-hero" variants={reveal}>
           <motion.div className="st-hero-content" variants={revealFast}>
-            <span className="st-pill">Marketplace social de nueva generación</span>
+            <span className="st-pill">Tu mercado local, en movimiento</span>
 
             <h2>
-              Compra, vende y negocia <span>sin perder el ritmo</span>
+              Compra cerca. <span>Vende a tu manera.</span>
             </h2>
 
             <div className="st-hero-cta-row">
@@ -240,10 +243,6 @@ export default function HomePage({ products, search, setSearch, categories, acti
                   ? (
                     <div className="st-screen-slide st-screen-slide-active">
                       <div className="st-skeleton st-screen-image" />
-                      <div className="st-screen-caption">
-                        <div className="st-skeleton st-skeleton-line st-w-70" />
-                        <div className="st-skeleton st-skeleton-line st-w-40" />
-                      </div>
                     </div>
                   )
                   : heroShowcaseProducts.map((product, index) => (
@@ -255,15 +254,6 @@ export default function HomePage({ products, search, setSearch, categories, acti
                         style={{ "--slide-index": index }}
                       >
                         <img className="st-screen-image" src={resolveImageSrc(product.imageUrl)} alt={product.title} />
-                        <div className="st-screen-live">
-                          <span />
-                          En escaparate
-                        </div>
-                        <div className="st-screen-caption">
-                          <p>{product.category || "Producto"}</p>
-                          <strong>{product.title}</strong>
-                          <small>{priceLabel(product.price)} · {product.location || "Sin ubicación"}</small>
-                        </div>
                       </button>
                     ))}
               </div>
@@ -291,7 +281,7 @@ export default function HomePage({ products, search, setSearch, categories, acti
                 type="button"
                 whileTap={{ scale: 0.985 }}
               >
-                <span>{category.icon}</span>
+                <category.Icon size={16} strokeWidth={2.2} aria-hidden="true" />
                 {category.name}
               </motion.button>
             ))}
@@ -301,11 +291,11 @@ export default function HomePage({ products, search, setSearch, categories, acti
         <motion.section className="st-section" variants={revealFast}>
           <div className="st-section-head">
             <div>
-              <p className="st-section-kicker">Destacado</p>
-              <h3>Tiendas recomendadas</h3>
+              <p className="st-section-kicker">De la comunidad</p>
+              <h3>Tiendas con personalidad</h3>
             </div>
-            <button className="st-text-btn" type="button">
-              Ver todas
+            <button className="st-text-btn" type="button" onClick={() => navigate("/explore")}>
+              Explorar
             </button>
           </div>
 
@@ -351,207 +341,89 @@ export default function HomePage({ products, search, setSearch, categories, acti
           </div>
         </motion.section>
 
-        <motion.section className="st-section" variants={revealFast}>
-          <div className="st-section-head">
-            <div>
-              <p className="st-section-kicker">🚀 Promocionado</p>
-              <h3>Destacados en Home</h3>
+        {(promotedLoading || promotedProducts.length > 0) && (
+          <motion.section className="st-section" variants={revealFast}>
+            <div className="st-section-head">
+              <div>
+                <p className="st-section-kicker">Escaparate</p>
+                <h3>Selección de vendedores</h3>
+              </div>
+              <button className="st-text-btn" type="button" onClick={() => navigate("/explore")}>
+                Ver más
+              </button>
             </div>
-            <button className="st-text-btn" type="button" onClick={() => navigate("/explore")}>
-              Ver más
-            </button>
-          </div>
 
-          {promotedLoading ? (
-            <div className="st-products-row">
-              {productSkeletons.slice(0, 3).map((s) => (
-                <div key={s.id} className="st-product-card st-skeleton-card st-product-card-compact">
-                  <div className="st-product-image-wrap">
-                    <div className="st-skeleton st-skeleton-img st-skeleton-img-compact" />
-                  </div>
-                  <div className="st-product-info">
-                    <div className="st-skeleton st-skeleton-line st-w-40" />
-                    <div className="st-skeleton st-skeleton-line st-w-80" />
-                    <div className="st-skeleton st-skeleton-line st-w-55" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : promotedProducts.length === 0 ? (
-            <div className="st-empty-state">No hay productos promocionados ahora mismo.</div>
-          ) : (
-            <motion.div className="st-products-row" variants={stagger}>
-              {promotedProducts.map((product) => (
-                <motion.article
-                  key={product.id}
-                  className="st-product-card st-product-card-compact"
-                  variants={revealFast}
-                  whileTap={{ scale: 0.99 }}
-                  onClick={() => openProduct(product.id)}
-                >
-                  <div className="st-product-image-wrap">
-                    <img src={resolveImageSrc(product.imageUrl)} alt={product.title} />
-                    <span className="st-badge">Promocionado</span>
-                  </div>
-                  <div className="st-product-info">
-                    <h4>{product.title}</h4>
-                    <p>{priceLabel(product.price)}</p>
-                  </div>
-                </motion.article>
-              ))}
-            </motion.div>
-          )}
-        </motion.section>
-
-        <motion.section className="st-section" id="st-trending" variants={revealFast}>
-          <div className="st-section-head">
-            <div>
-              <p className="st-section-kicker">🔥 Tendencias hoy</p>
-              <h3>Lo que más se mueve</h3>
-            </div>
-            <button className="st-text-btn" type="button" onClick={() => navigate("/explore")}>
-              Ver más
-            </button>
-          </div>
-
-          {loading ? (
-            <div className="st-products-row">
-              {productSkeletons.map((s) => (
-                <div key={s.id} className="st-product-card st-skeleton-card st-product-card-compact">
-                  <div className="st-product-image-wrap">
-                    <div className="st-skeleton st-skeleton-img st-skeleton-img-compact" />
-                  </div>
-                  <div className="st-product-info">
-                    <div className="st-skeleton st-skeleton-line st-w-40" />
-                    <div className="st-skeleton st-skeleton-line st-w-80" />
-                    <div className="st-skeleton st-skeleton-line st-w-55" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : trendingProducts.length === 0 ? (
-            <div className="st-empty-state">Aún no hay productos para tendencias.</div>
-          ) : (
-            <motion.div className="st-products-row" variants={stagger}>
-              {trendingProducts.map((product) => (
-                <motion.article
-                  key={product.id}
-                  className="st-product-card st-product-card-compact"
-                  variants={revealFast}
-                  whileTap={{ scale: 0.99 }}
-                  onClick={() => openProduct(product.id)}
-                >
-                  <div className="st-product-image-wrap">
-                    <img src={resolveImageSrc(product.imageUrl)} alt={product.title} />
-                    <span className="st-badge">{badgeLabel(product)}</span>
-                    <div className="st-product-overlay">
-                      <button
-                        className={`st-save-btn ${favorites.includes(product.id) ? "active" : ""}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFavorite(product.id);
-                        }}
-                        aria-label="Guardar"
-                        type="button"
-                      >
-                        {favorites.includes(product.id) ? "❤" : "♡"}
-                      </button>
+            {promotedLoading ? (
+              <div className="st-products-row">
+                {productSkeletons.slice(0, 3).map((s) => (
+                  <div key={s.id} className="st-product-card st-skeleton-card st-product-card-compact">
+                    <div className="st-product-image-wrap">
+                      <div className="st-skeleton st-skeleton-img st-skeleton-img-compact" />
+                    </div>
+                    <div className="st-product-info">
+                      <div className="st-skeleton st-skeleton-line st-w-40" />
+                      <div className="st-skeleton st-skeleton-line st-w-80" />
+                      <div className="st-skeleton st-skeleton-line st-w-55" />
                     </div>
                   </div>
-
-                  <div className="st-product-info">
-                    <p className="st-product-category">{product.category || "Otros"}</p>
-                    <h4>{product.title}</h4>
-                    <div className="st-product-meta">
-                      <strong>{priceLabel(product.price)}</strong>
-                      <span>{product.location || "Sin ubicación"}</span>
+                ))}
+              </div>
+            ) : (
+              <motion.div className="st-products-row" variants={stagger}>
+                {promotedProducts.map((product) => (
+                  <motion.article
+                    key={product.id}
+                    className="st-product-card st-product-card-compact"
+                    variants={revealFast}
+                    whileTap={{ scale: 0.99 }}
+                    onClick={() => openProduct(product.id)}
+                  >
+                    <div className="st-product-image-wrap">
+                      <img src={resolveImageSrc(product.imageUrl)} alt={product.title} />
+                      <span className="st-badge">Promocionado</span>
                     </div>
-                  </div>
-                </motion.article>
-              ))}
-            </motion.div>
-          )}
-        </motion.section>
-
-        <motion.section className="st-section st-recent-section" variants={revealFast}>
-          <div className="st-section-head">
-            <div>
-              <p className="st-section-kicker">✨ Recién publicado</p>
-              <h3>Novedades</h3>
-            </div>
-            <button className="st-text-btn" type="button" onClick={() => navigate("/explore")}>
-              Ver más
-            </button>
-          </div>
-
-          {loading ? (
-            <div className="st-products-row">
-              {productSkeletons.map((s) => (
-                <div key={s.id} className="st-product-card st-skeleton-card st-product-card-compact">
-                  <div className="st-product-image-wrap">
-                    <div className="st-skeleton st-skeleton-img st-skeleton-img-compact" />
-                  </div>
-                  <div className="st-product-info">
-                    <div className="st-skeleton st-skeleton-line st-w-40" />
-                    <div className="st-skeleton st-skeleton-line st-w-80" />
-                    <div className="st-skeleton st-skeleton-line st-w-55" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : recentlyPublishedProducts.length === 0 ? (
-            <div className="st-empty-state">Aún no hay productos recientes.</div>
-          ) : (
-            <motion.div className="st-products-row" variants={stagger}>
-              {recentlyPublishedProducts.map((product) => (
-                <motion.article
-                  key={product.id}
-                  className="st-product-card st-product-card-compact"
-                  variants={revealFast}
-                  whileTap={{ scale: 0.99 }}
-                  onClick={() => openProduct(product.id)}
-                >
-                  <div className="st-product-image-wrap">
-                    <img src={resolveImageSrc(product.imageUrl)} alt={product.title} />
-                    <span className="st-badge">{badgeLabel(product)}</span>
-                    <div className="st-product-overlay">
-                      <button
-                        className={`st-save-btn ${favorites.includes(product.id) ? "active" : ""}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFavorite(product.id);
-                        }}
-                        aria-label="Guardar"
-                        type="button"
-                      >
-                        {favorites.includes(product.id) ? "❤" : "♡"}
-                      </button>
+                    <div className="st-product-info">
+                      <h4>{product.title}</h4>
+                      <p>{priceLabel(product.price)}</p>
                     </div>
-                  </div>
-
-                  <div className="st-product-info">
-                    <p className="st-product-category">{product.category || "Otros"}</p>
-                    <h4>{product.title}</h4>
-                    <div className="st-product-meta">
-                      <strong>{priceLabel(product.price)}</strong>
-                      <span>{product.location || "Sin ubicación"}</span>
-                    </div>
-                  </div>
-                </motion.article>
-              ))}
-            </motion.div>
-          )}
-        </motion.section>
+                  </motion.article>
+                ))}
+              </motion.div>
+            )}
+          </motion.section>
+        )}
 
         <motion.section className="st-section st-products-section" variants={revealFast}>
           <div className="st-section-head">
             <div>
-              <p className="st-section-kicker">Marketplace</p>
-              <h3>Productos para ti</h3>
+              <p className="st-section-kicker">Hechos para encontrar algo bueno</p>
+              <h3>Explora el mercado</h3>
             </div>
             <button className="st-filter-btn" type="button" onClick={() => navigate("/explore")}>
-              Filtros
+              Más filtros
             </button>
+          </div>
+
+          <div className="st-discovery-toolbar">
+            <div className="st-sort-options" role="group" aria-label="Ordenar productos">
+              {[
+                ["recommended", "Para ti"],
+                ["newest", "Novedades"],
+                ["price-asc", "Precio menor"],
+                ["price-desc", "Precio mayor"],
+              ].map(([value, label]) => (
+                <button
+                  key={value}
+                  className={`st-sort-option ${sortMode === value ? "active" : ""}`}
+                  type="button"
+                  aria-pressed={sortMode === value}
+                  onClick={() => setSortMode(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {!loading && <span className="st-results-count">{discoveryProducts.length} {discoveryProducts.length === 1 ? "producto" : "productos"}</span>}
           </div>
 
           {loading ? (
@@ -571,11 +443,11 @@ export default function HomePage({ products, search, setSearch, categories, acti
             </div>
           ) : error && products.length === 0 ? (
             <div className="st-empty-state">Error al cargar productos: {error}</div>
-          ) : filteredProducts.length === 0 ? (
+          ) : discoveryProducts.length === 0 ? (
             <div className="st-empty-state">No encontramos productos con esos filtros.</div>
           ) : (
             <motion.div className="st-products-grid" variants={stagger}>
-              {filteredProducts.map((product) => (
+              {discoveryProducts.map((product) => (
                 <motion.article
                   key={product.id}
                   className="st-product-card"
@@ -595,9 +467,23 @@ export default function HomePage({ products, search, setSearch, categories, acti
                           toggleFavorite(product.id);
                         }}
                         aria-label="Guardar"
+                        aria-pressed={favorites.includes(product.id)}
+                        title={favorites.includes(product.id) ? "Quitar de guardados" : "Guardar producto"}
                         type="button"
                       >
-                        {favorites.includes(product.id) ? "❤" : "♡"}
+                        <Heart size={16} fill={favorites.includes(product.id) ? "currentColor" : "none"} />
+                      </button>
+                      <button
+                        className="st-card-chat-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartChat(product.id);
+                        }}
+                        aria-label={`Preguntar por ${product.title}`}
+                        title="Preguntar al vendedor"
+                        type="button"
+                      >
+                        <MessageCircle size={16} />
                       </button>
                     </div>
                   </div>
@@ -619,6 +505,7 @@ export default function HomePage({ products, search, setSearch, categories, acti
           {chatError ? <div className="st-empty-state">No se pudo abrir el chat: {chatError}</div> : null}
         </motion.section>
       </motion.main>
+      <InstallPrompt inline />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetchMyPromotions, fetchPromotionConfig, requestProductPromotion } from "../services/api";
-import { priceLabel } from "../services/format";
+import { euroPriceLabel, priceLabel } from "../services/format";
 
 const hoursLabel = (h) => {
   const n = Number(h);
@@ -55,7 +55,7 @@ export default function PromoteProductPage({ token, myProducts }) {
 
   const pricing = config?.pricing || {};
   const plan = pricing[promotionType] || null;
-  const price = plan?.priceCents ? priceLabel((Number(plan.priceCents) || 0) / 100) : "—";
+  const price = plan?.priceCents ? euroPriceLabel((Number(plan.priceCents) || 0) / 100) : "—";
   const duration = plan?.durationHours ? hoursLabel(plan.durationHours) : "—";
 
   const submit = async () => {

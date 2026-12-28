@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BarChart3, Brush, Camera, Crown, Fingerprint, LogOut, Save, Store as StoreIcon, Trash2, Pencil, X } from "lucide-react";
-import { deleteProduct, fetchMyProfile, resolveImageSrc, updateMyProfile, updateProduct } from "../services/api";
-import { priceLabel } from "../services/format";
+import { deleteProduct, fetchMyProfile, resolveImageSrc, updateMyProfile, updateProduct, uploadStoreMedia } from "../services/api";
+import { euroToFcfa, fcfaToEuro, priceLabel } from "../services/format";
 
 export default function ProfilePage({ user, myProducts, token, refreshData, onLogout, onRegisterPasskey, passkeyMessage }) {
   const navigate = useNavigate();
@@ -158,7 +158,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
     setEditingId(p.id);
     setDraft({
       title: p.title || "",
-      price: p.price === undefined || p.price === null ? "" : String(p.price),
+      price: p.price === undefined || p.price === null ? "" : String(euroToFcfa(p.price)),
       stock: p.stock === undefined || p.stock === null ? "" : String(p.stock),
       category: normalized.category,
       subcategory: normalized.subcategory,
@@ -176,23 +176,6 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
 
   const doRefresh = async () => {
     if (token && user?.id) await refreshData(token, user);
-  };
-
-  const CLOUDINARY_CLOUD_NAME = (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || "").trim();
-  const CLOUDINARY_UPLOAD_PRESET = (import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || "").trim();
-
-  const uploadImageToCloudinary = async (file) => {
-    if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_UPLOAD_PRESET) throw new Error("Cloudinary no está configurado");
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
-      method: "POST",
-      body: formData,
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || "Error subiendo imagen");
-    return data.secure_url;
   };
 
   const openProfileEdit = () => {
@@ -258,7 +241,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
     try {
       const payload = {
         title: String(draft.title || "").trim(),
-        price: draft.price === "" ? undefined : Number(draft.price),
+        price: draft.price === "" ? undefined : fcfaToEuro(draft.price),
         stock: draft.stock === "" ? null : Number(draft.stock),
         category: String(draft.category || "Otros").trim() || "Otros",
         subcategory: String(draft.subcategory || "").trim() || null,
@@ -412,7 +395,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                             <input className="pf-input" value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
                           </div>
                           <div className="pf-field">
-                            <div className="pf-label">Precio (€)</div>
+                            <div className="pf-label">Precio (FCFA)</div>
                             <input className="pf-input" value={draft.price} onChange={(e) => setDraft((d) => ({ ...d, price: e.target.value }))} inputMode="decimal" />
                           </div>
                         </div>
@@ -546,7 +529,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                     if (!f) return;
                     setProfileBusy(true);
                     try {
-                      const url = await uploadImageToCloudinary(f);
+                      const url = await uploadStoreMedia(f, { folder: "profile/avatar" });
                       setProfileDraft((d) => ({ ...d, avatarUrl: url }));
                     } catch (err) {
                       alert(err.message || "Error al subir la imagen");
@@ -584,7 +567,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                     if (!f) return;
                     setProfileBusy(true);
                     try {
-                      const url = await uploadImageToCloudinary(f);
+                      const url = await uploadStoreMedia(f, { folder: "profile/banner" });
                       setProfileDraft((d) => ({ ...d, bannerUrl: url }));
                     } catch (err) {
                       alert(err.message || "Error al subir el banner");
