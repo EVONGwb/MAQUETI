@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowDownUp, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Grid2X2, Heart, Plus, SearchX, SlidersHorizontal, Store, X } from "lucide-react";
+import { ArrowDownUp, ArrowRight, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Grid2X2, Heart, House, KeyRound, Plus, SearchX, SlidersHorizontal, Store, TreePine, X } from "lucide-react";
 import { createOrGetConversation, fetchPromotedProducts, fetchPublicStores, resolveImageSrc } from "../services/api";
-import { categoryNames, initialFilters, selectProducts } from "../services/catalog";
+import { categoryNames, initialFilters, isPropertyProduct, propertyTypes, selectProducts } from "../services/catalog";
 import { priceLabel } from "../services/format";
-import InstallPrompt from "../components/InstallPrompt.jsx";
 import MarketGrid from "../components/MarketGrid.jsx";
 
 function Showcase({ products, publish }) {
@@ -54,7 +53,52 @@ function Showcase({ products, publish }) {
 }
 
 const colors = ["#e6f0ff", "#ffede7", "#fff4d9", "#e7f2fd", "#f0eafa", "#e5f7ea", "#fff0de", "#ffeaf1", "#def6f6"];
-const illustratedCategories = categoryNames.slice(0, colors.length);
+const illustratedCategories = categoryNames.filter(name => name !== "Inmuebles").slice(0, colors.length);
+const propertyIcons = { land: TreePine, home: House, rent: KeyRound };
+
+function PropertyHub({ products }) {
+  const counts = products.filter(isPropertyProduct).reduce((result, product) => {
+    result[product.subcategory] = (result[product.subcategory] || 0) + 1;
+    return result;
+  }, {});
+  return (
+    <section className="property-hub" aria-labelledby="property-heading">
+      <header className="property-header">
+        <div>
+          <span>OPORTUNIDADES INMOBILIARIAS</span>
+          <h2 id="property-heading">Vivienda y terrenos</h2>
+          <p>Encuentra tu espacio o anúncialo en Guinea Ecuatorial.</p>
+        </div>
+        <Building2 size={26} aria-hidden="true"/>
+      </header>
+      <div className="property-grid">
+        {propertyTypes.map(type => {
+          const Icon = propertyIcons[type.icon];
+          const count = counts[type.label] || 0;
+          const featured = products.find(product => product.subcategory === type.label && product.imageUrl);
+          return (
+            <article key={type.id} className={"property-card property-card-" + type.id}>
+              <Link className="property-card-main" to={"/explore?inmueble=" + type.id}
+                aria-label={type.label + (count ? ", " + count + (count === 1 ? " anuncio" : " anuncios") : "")}>
+                <span className="property-card-image" role="img" aria-label={featured ? type.label + ": " + featured.title : type.label}>
+                  {featured && <img src={resolveImageSrc(featured.imageUrl)} alt="" loading="lazy"
+                    onError={event => {event.currentTarget.hidden = true;}}/>}
+                </span>
+                <span className="property-card-copy">
+                  <Icon size={20} aria-hidden="true"/>
+                  <strong>{type.short}</strong>
+                  <small>{count ? count + (count === 1 ? " anuncio publicado" : " anuncios publicados") : "Aún no hay anuncios"}</small>
+                  <span className="property-card-browse">{count ? "Ver anuncios" : "Explorar"} <ArrowRight size={16}/></span>
+                </span>
+              </Link>
+              <Link className="property-card-publish" to={"/add?tipo=" + type.id}><Plus size={16}/> Anunciar</Link>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 function CategoryRow({ categories, selected, choose, seeAll }) {
   const illustrated = categories.filter(name => illustratedCategories.includes(name));
@@ -66,7 +110,7 @@ function CategoryRow({ categories, selected, choose, seeAll }) {
       </div>
       <div className="category-rail">
         {["", ...illustrated].map(name => {
-          const index = categoryNames.indexOf(name);
+          const index = illustratedCategories.indexOf(name);
           return <button key={name} onClick={() => choose(name)} aria-pressed={name === selected}>
             <span style={{ backgroundColor: colors[index] }}>
               {name ? <i style={{ backgroundPosition: (index % 3) * 50 + "% " + Math.floor(index / 3) * 50 + "%" }}/> : <Grid2X2 size={29}/>}
@@ -174,15 +218,17 @@ function Stores({ directory = false }) {
 
 export default function HomePage({ products, search, setSearch, activeCategory, setActiveCategory, loading, error, favorites, toggleFavorite, user, openAuth, filters, setFilters, cities, resetCatalog }) {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const [dialog, setDialog] = useState("");
   const [chatError, setChatError] = useState("");
   const [promoted, setPromoted] = useState([]);
   const saved = pathname === "/favorites";
   const home = pathname === "/" || pathname === "/unicorn";
+  const propertyType = propertyTypes.find(type => type.id === new URLSearchParams(location.search).get("inmueble"));
   const placement = saved || pathname === "/stores" ? "" : search ? "search" : activeCategory ? "category" : home ? "home" : "";
   const count = [filters.city, filters.condition, filters.min || filters.max].filter(Boolean).length;
-  const filtered = Boolean(search || activeCategory || count);
+  const filtered = Boolean(search || activeCategory || count || propertyType);
   const categories = useMemo(() => {
     const available = new Set(products.map(p => p.category).filter(Boolean));
     return [...new Set([...categoryNames, ...available])].sort((a, b) => Number(available.has(b)) - Number(available.has(a)));
@@ -199,11 +245,12 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
 
   const results = useMemo(() => {
     if (saved) return products.filter(p => favorites.includes(p.id));
-    const list = selectProducts(products, search, activeCategory, filters)
+    const list = selectProducts(products, search, propertyType ? "Inmuebles" : activeCategory, filters)
+      .filter(product => !propertyType || product.subcategory === propertyType.label)
       .map(p => promoted.includes(p.id) ? {...p, isPromoted: true} : p);
     if (filters.order === "recommended") list.sort((a, b) => Number(promoted.includes(b.id)) - Number(promoted.includes(a.id)));
     return list;
-  }, [products, search, activeCategory, filters, saved, favorites, promoted]);
+  }, [products, search, activeCategory, filters, saved, favorites, promoted, propertyType]);
 
   const choose = name => {
     setDialog("");
@@ -211,6 +258,9 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
     if (home && name) navigate("/explore");
   };
   const publish = () => user ? navigate("/add") : openAuth("Inicia sesión para publicar tu producto.", "/add");
+  const publishProperty = type => user
+    ? navigate("/add?tipo=" + type.id)
+    : openAuth("Inicia sesión para publicar tu anuncio inmobiliario.", "/add?tipo=" + type.id);
   const contact = async product => {
     setChatError("");
     if (!user) return openAuth("Inicia sesión para hablar con el vendedor.", "/product/" + product.id);
@@ -223,6 +273,7 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
   return (
     <main className="market-width market-main">
       {home && !filtered && <Showcase products={results.filter(p => p.imageUrl)} publish={publish}/>}
+      {home && !filtered && <PropertyHub products={products}/>}
       {!saved && <CategoryRow categories={categories} selected={activeCategory} choose={choose} seeAll={() => setDialog("categories")}/>}
       <section className="market-products">
         <div className="market-heading">
@@ -239,6 +290,7 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
         </div>
         {!saved && filtered && <div className="active-filters">
           {search && <button onClick={() => setSearch("")}>{search}<X size={14}/></button>}
+          {propertyType && <button onClick={() => navigate("/explore")}>{propertyType.label}<X size={14}/></button>}
           {activeCategory && <button onClick={() => choose("")}>{activeCategory}<X size={14}/></button>}
           {["city", "condition", "min", "max"].map(key => filters[key] && <button key={key} onClick={() => setFilters({...filters, [key]: ""})}>
             {key === "min" ? "Desde " : key === "max" ? "Hasta " : ""}{filters[key]}{["min", "max"].includes(key) && " FCFA"}<X size={14}/>
@@ -249,13 +301,13 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
         {loading || results.length ? <MarketGrid products={results} loading={loading} favorites={favorites} toggleFavorite={toggleFavorite} contact={contact} user={user}/> :
           <div className="market-empty">
             {saved ? <Heart size={34}/> : <SearchX size={34}/>}
-            <h3>{error ? "No se pudo cargar el catálogo" : saved ? "Aún no tienes favoritos" : "No hay productos disponibles"}</h3>
+            <h3>{error ? "No se pudo cargar el catálogo" : saved ? "Aún no tienes favoritos" : propertyType ? "Aún no hay " + propertyType.label.toLowerCase() : "No hay productos disponibles"}</h3>
             {error ? <button className="market-more" onClick={() => window.location.reload()}>Reintentar</button> :
+              propertyType ? <button className="market-primary" type="button" onClick={() => publishProperty(propertyType)}><Plus size={18}/>Publicar el primer anuncio</button> :
               <Link className="market-more" to="/explore" onClick={resetCatalog}>Ver todos los productos <ArrowRight size={17}/></Link>}
           </div>}
       </section>
       {home && !filtered && <Stores />}
-      {home && <InstallPrompt inline />}
       {dialog && <CatalogDialog mode={dialog} close={() => setDialog("")} categories={categories} choose={choose} activeCategory={activeCategory}
         filters={filters} cities={cities} products={products} search={search} apply={value => {setFilters(value); setDialog("");}}/>}
     </main>

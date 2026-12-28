@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Image as ImageIcon, MessageCircle, Send, X } from "lucide-react";
 import { getConversationById, getConversationMessages, getUserConversations, markConversationAsRead, resolveImageSrc, sendConversationMessage, subscribeToConversation } from "../services/api";
 import { priceLabel } from "../services/format";
+import { isMonthlyRent } from "../services/catalog";
 
 export function ChatListPage({ token, user }) {
   const [conversations, setConversations] = useState([]);
@@ -197,7 +198,7 @@ export function ChatDetailPage({ token, user }) {
             <img className="chat-product-thumb" src={productImg} alt={convData.productTitle} />
             <div>
               <strong>{convData.productTitle}</strong>
-              <p>Precio: {priceLabel(convData.productPrice)}</p>
+              <p>Precio: {priceLabel(convData.productPrice)}{isMonthlyRent({category: convData.productCategory, subcategory: convData.productSubcategory}) ? " / mes" : ""}</p>
             </div>
             {convData.productId ? <span className="chat-product-open">Ver</span> : null}
           </button>

@@ -1,8 +1,17 @@
 import { euroToFcfa } from "./format.js";
 
-export const categoryNames = ["Tecnología", "Moda", "Hogar", "Motor", "Gaming", "Deporte", "Niños", "Belleza", "Coleccionismo", "Mascotas", "Servicios", "Otros"];
+export const categoryNames = ["Tecnología", "Moda", "Hogar", "Inmuebles", "Motor", "Gaming", "Deporte", "Niños", "Belleza", "Coleccionismo", "Mascotas", "Servicios", "Otros"];
 
 export const initialFilters = { city: "", condition: "", min: "", max: "", order: "recommended" };
+export const propertyTypes = [
+  { id: "land", label: "Terrenos en venta", short: "Terrenos", icon: "land" },
+  { id: "sale", label: "Viviendas en venta", short: "En venta", icon: "home" },
+  { id: "rent", label: "Viviendas en alquiler", short: "En alquiler", icon: "rent" },
+];
+
+export const isPropertyProduct = product => product?.category === "Inmuebles" && propertyTypes.some(type => type.label === product.subcategory);
+export const isMonthlyRent = product => product?.category === "Inmuebles" && product?.subcategory === "Viviendas en alquiler";
+export const getPropertyType = product => propertyTypes.find(type => type.label === product?.subcategory) || null;
 
 export function normalize(value) {
   return String(value || "").trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");

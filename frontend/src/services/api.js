@@ -45,6 +45,7 @@ const mapConversation = (row, product, buyer, seller) => ({
   lastMessage: row.last_message || "", lastMessageAt: row.last_message_at, status: row.status || "open",
   createdAt: row.created_at, updatedAt: row.updated_at, productTitle: product?.title || "Producto eliminado",
   productImageUrl: product?.image_url || product?.image_urls?.[0] || "", productPrice: product?.price ?? null,
+  productCategory: product?.category || "", productSubcategory: product?.subcategory || "",
   buyerName: buyer?.name || "Usuario", sellerName: seller?.name || "Usuario",
 });
 const mapPromotion = (row) => ({
@@ -248,7 +249,7 @@ export const createOrGetConversation = async (productId) => {
 const enrichConversations = async (rows) => {
   const client = requireSupabase();
   const productIds = [...new Set((rows || []).map((row) => row.product_id))];
-  const { data: products, error } = productIds.length ? await client.from("products").select("id,title,price,image_url,image_urls").in("id", productIds) : { data: [], error: null };
+  const { data: products, error } = productIds.length ? await client.from("products").select("id,title,price,image_url,image_urls,category,subcategory").in("id", productIds) : { data: [], error: null };
   fail(error, "Error cargando productos de chat");
   const productMap = new Map((products || []).map((product) => [String(product.id), product]));
   const profiles = await profilesById((rows || []).flatMap((row) => [row.buyer_id, row.seller_id]));

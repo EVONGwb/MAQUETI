@@ -8,8 +8,9 @@ import AuthPrompt from "./src/components/AuthPrompt";
 import PublicStorePage from "./src/pages/PublicStore";
 import AdminLogin from "./src/pages/admin/AdminLogin";
 import GlobalSearchHeader from "./src/components/GlobalSearchHeader";
+import InstallPrompt from "./src/components/InstallPrompt";
 import { createProduct, fetchMyProducts as loadMyProducts, fetchProducts, getCurrentProfile, uploadProductImage } from "./src/services/api";
-import { categoryNames, initialFilters } from "./src/services/catalog";
+import { categoryNames, initialFilters, propertyTypes } from "./src/services/catalog";
 import { requireSupabase } from "./src/services/supabase";
 import { fcfaToEuro, priceLabel } from "./src/services/format";
 
@@ -70,12 +71,14 @@ const InventoryView = ({ myProducts }) => {
 };
 
 const AddProductView = ({ token, onCreated }) => {
+  const location = useLocation();
+  const presetProperty = propertyTypes.find(type => type.id === new URLSearchParams(location.search).get("tipo"))?.label || "";
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
   const [description, setDescription] = useState("");
   const [stock, setStock] = useState("");
-  const [category, setCategory] = useState("Otros");
-  const [subcategory, setSubcategory] = useState("");
+  const [category, setCategory] = useState(() => presetProperty ? "Inmuebles" : "Otros");
+  const [subcategory, setSubcategory] = useState(presetProperty);
   const [condition, setCondition] = useState("Como nuevo");
   const [customCondition, setCustomCondition] = useState("");
   const [city, setCity] = useState("");
@@ -168,7 +171,7 @@ const AddProductView = ({ token, onCreated }) => {
     try {
       const cleanTitle = String(title || "").trim();
       const priceValue = Number(String(price || "").replace(",", "."));
-      const finalCondition = condition === "Otro" ? String(customCondition || "").trim() : String(condition || "").trim();
+      const finalCondition = category === "Inmuebles" ? "Inmueble" : condition === "Otro" ? String(customCondition || "").trim() : String(condition || "").trim();
       const finalLocation = city === "Otra" ? String(customCity || "").trim() : String(city || "").trim();
 
       if (cleanTitle.length < 3) throw new Error("Pon un título más claro (mínimo 3 caracteres).");
@@ -240,6 +243,7 @@ const AddProductView = ({ token, onCreated }) => {
     Niños: ["Ropa", "Juguetes", "Carritos", "Sillas", "Higiene", "Otros"],
     Mascotas: ["Accesorios", "Alimentación", "Higiene", "Transportines", "Otros"],
     Servicios: ["Reparaciones", "Mudanzas", "Clases", "Eventos", "Otros"],
+    Inmuebles: propertyTypes.map(type => type.label),
     Otros: ["General"],
   };
   const subOptions = subcategoryMap[category] || [];
@@ -253,7 +257,7 @@ const AddProductView = ({ token, onCreated }) => {
     <div className="view-container post-view">
       <div className="post-header">
         <div>
-          <h2>Publicar producto</h2>
+          <h2>{category === "Inmuebles" ? "Publicar inmueble" : "Publicar producto"}</h2>
         </div>
       </div>
 
@@ -267,11 +271,11 @@ const AddProductView = ({ token, onCreated }) => {
           ) : null}
         </div>
         <div className="post-preview-info">
-          <div className="post-preview-title">{cleanTitle || "Título del producto"}</div>
+          <div className="post-preview-title">{cleanTitle || (category === "Inmuebles" ? "Título del inmueble" : "Título del producto")}</div>
           <div className="post-preview-meta">
             <span className="post-preview-price">{Number.isFinite(priceValue) && priceValue > 0 ? priceLabel(fcfaToEuro(priceValue)) : "0 FCFA"}</span>
             <span className="post-preview-dot">•</span>
-            <span className="post-preview-cat">{catLabel || "Otros"}</span>
+            <span className="post-preview-cat">{catLabel || "Otros"}{category === "Inmuebles" && subcategory === "Viviendas en alquiler" ? " · precio mensual" : ""}</span>
           </div>
         </div>
       </div>
@@ -347,7 +351,7 @@ const AddProductView = ({ token, onCreated }) => {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 onBlur={() => setTouched((t) => ({ ...t, title: true }))}
-                placeholder="Ej: iPhone 13 Pro 128GB"
+                placeholder={category === "Inmuebles" ? "Ej: Casa familiar con patio en Malabo" : "Ej: iPhone 13 Pro 128GB"}
                 autoComplete="off"
               />
               {titleError || cleanTitle.length > titleMax ? (
@@ -359,7 +363,7 @@ const AddProductView = ({ token, onCreated }) => {
 
             <div className="post-grid2">
               <div className="post-field">
-                <div className="post-label">Precio</div>
+                <div className="post-label">{category === "Inmuebles" && subcategory === "Viviendas en alquiler" ? "Alquiler mensual" : "Precio"}</div>
                 <div className="post-money">
                   <span className="post-money-prefix">FCFA</span>
                   <input
@@ -373,11 +377,12 @@ const AddProductView = ({ token, onCreated }) => {
                     autoComplete="off"
                   />
                 </div>
-                {priceError ? <div className="post-hint error">{priceError}</div> : <div className="post-hint">Pon un precio competitivo.</div>}
+                {priceError ? <div className="post-hint error">{priceError}</div> : <div className="post-hint">{category === "Inmuebles" && subcategory === "Viviendas en alquiler" ? "Indica el alquiler mensual en FCFA." : "Pon un precio competitivo."}</div>}
               </div>
 
               <div className="post-field">
-                <div className="post-label">Condición</div>
+                {category === "Inmuebles" ? <div className="post-label">Tipo de publicación</div> : <div className="post-label">Condición</div>}
+                {category === "Inmuebles" ? <p className="post-hint">Indica en el título o la descripción las habitaciones, superficie, servicios, condiciones y forma de contacto.</p> : <>
                 <div className="post-segment">
                   {conditionOptions.map((opt) => (
                     <button key={opt} className={`post-pill ${condition === opt ? "active" : ""}`} type="button" onClick={() => setCondition(opt)}>
@@ -388,12 +393,13 @@ const AddProductView = ({ token, onCreated }) => {
                 {condition === "Otro" ? (
                   <input className="post-input" value={customCondition} onChange={(e) => setCustomCondition(e.target.value)} placeholder="Especifica la condición" />
                 ) : null}
+                </>}
               </div>
             </div>
 
             <div className="post-grid2">
               <div className="post-field">
-                <div className="post-label">Categoría</div>
+                <div className="post-label">{category === "Inmuebles" ? "Categoría y tipo de anuncio" : "Categoría"}</div>
                 <select
                   className="post-input"
                   value={category}
@@ -409,7 +415,7 @@ const AddProductView = ({ token, onCreated }) => {
                     </option>
                   ))}
                 </select>
-                <select className="post-input" value={subcategory} onChange={(e) => setSubcategory(e.target.value)} aria-label="Subcategoría">
+                <select className="post-input" value={subcategory} onChange={(e) => setSubcategory(e.target.value)} aria-label={category === "Inmuebles" ? "Tipo de inmueble" : "Subcategoría"}>
                   <option value="">Sin subcategoría</option>
                   {subOptions.map((s) => (
                     <option key={s} value={s}>
@@ -435,7 +441,7 @@ const AddProductView = ({ token, onCreated }) => {
               </div>
             </div>
 
-            <details className="post-advanced">
+            {category !== "Inmuebles" && <details className="post-advanced">
               <summary className="post-advanced-summary">Opciones avanzadas</summary>
               <div className="post-grid2">
                 <div className="post-field">
@@ -447,7 +453,7 @@ const AddProductView = ({ token, onCreated }) => {
                   <input className="post-input" value={sku} onChange={(e) => setSku(e.target.value)} placeholder="Ej: IP13-128" autoComplete="off" />
                 </div>
               </div>
-            </details>
+            </details>}
 
             <div className="post-field">
               <div className="post-label">
@@ -457,7 +463,7 @@ const AddProductView = ({ token, onCreated }) => {
                 className="post-textarea"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Añade detalles, estado, entrega, etc."
+                placeholder={category === "Inmuebles" ? "Describe las habitaciones, superficie, servicios, condiciones y forma de contacto." : "Añade detalles, estado, entrega, etc."}
               />
               {cleanDescription.length > descMax ? <div className="post-hint error">{`Máximo ${descMax} caracteres`}</div> : null}
             </div>
@@ -517,6 +523,7 @@ function App() {
     setFilters(initialFilters);
     setActiveCategory("");
     setSearch("");
+    if (location.search) navigate(location.pathname, { replace: true });
   };
   const rememberScroll = (event) => {
     const positions = scrollPositions.current;
@@ -695,6 +702,7 @@ function App() {
 
   const activePath = location.pathname;
   const isAdmin = Boolean(user?.isAdmin);
+  const pendingProperty = propertyTypes.find(type => type.id === new URLSearchParams(location.search).get("tipo"));
   const hideNav = activePath === "/login" || activePath.startsWith("/admin");
   const catalogProps = { products, search, setSearch, activeCategory, setActiveCategory, loading, error, toggleFavorite, favorites, user, openAuth, filters, setFilters, cities, resetCatalog };
 
@@ -773,7 +781,11 @@ function App() {
           <Route
             path="/add"
             element={
-              isLogged ? <AddProductView token={token} onCreated={() => refreshData(token, user)} /> : <AuthRequiredView title="Subir Producto" message="Regístrate o inicia sesión para publicar productos." onLogin={() => openAuth("Regístrate o inicia sesión para publicar productos.")} />
+              isLogged ? <AddProductView token={token} onCreated={() => refreshData(token, user)} /> : <AuthRequiredView
+                title={pendingProperty ? "Publicar " + pendingProperty.label.toLowerCase() : "Subir Producto"}
+                message={pendingProperty ? "Crea tu anuncio inmobiliario y conecta directamente con compradores o inquilinos." : "Regístrate o inicia sesión para publicar productos."}
+                onLogin={() => openAuth(pendingProperty ? "Inicia sesión para publicar tu anuncio inmobiliario." : "Regístrate o inicia sesión para publicar productos.", activePath + location.search)}
+              />
             }
           />
           <Route
@@ -828,6 +840,7 @@ function App() {
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
         </Suspense>
+        <InstallPrompt />
       </div>
 
       {hideNav ? null : <BottomNav resetCatalog={resetCatalog} isLogged={isLogged} openAuth={openAuth} />}

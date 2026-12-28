@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Heart, ImageOff, MapPin, MessageCircle, Share2, Tag, X } from "lucide-react";
 import { createOrGetConversation, fetchProductById, fetchPublicProfileById, resolveImageSrc } from "../services/api";
 import { priceLabel } from "../services/format";
+import { getPropertyType, isMonthlyRent } from "../services/catalog";
 
 const normalizeSellerName = (value) => {
   const name = String(value || "").trim();
@@ -145,6 +146,7 @@ export default function ProductDetailPage({ user, scrollPositions, products, tog
     <small>{activeImage + 1} / {images.length}</small>
   </>;
   const own = user && String(user.id) === String(product?.userId);
+  const propertyType = getPropertyType(product);
   return (
     <main className="market-width product-page">
       <div className="market-heading">
@@ -184,10 +186,10 @@ export default function ProductDetailPage({ user, scrollPositions, products, tog
           <section className="product-summary">
             <p>{[product.category, product.subcategory].filter(Boolean).join(" / ")}</p>
             <h1>{product.title}</h1>
-            <strong>{priceLabel(product.price)}</strong>
+            <strong>{priceLabel(product.price)}{isMonthlyRent(product) && <small className="rent-period">/ mes</small>}</strong>
             <div className="product-tags">
               {product.location && <span><MapPin size={16}/> {product.location}</span>}
-              {product.condition && <span><Tag size={16}/> {product.condition}</span>}
+              {propertyType ? <span><Tag size={16}/> {propertyType.label}</span> : product.condition && <span><Tag size={16}/> {product.condition}</span>}
               {product.stock != null && <span>{product.stock === 0 ? "Agotado" : product.stock + " en stock"}</span>}
             </div>
             {product.description && <p className="product-description">{product.description}</p>}

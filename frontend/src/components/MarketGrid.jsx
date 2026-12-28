@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Heart, ImageOff, MapPin, MessageCircle } from "lucide-react";
 import { resolveImageSrc } from "../services/api";
 import { priceLabel } from "../services/format";
+import { getPropertyType, isMonthlyRent } from "../services/catalog";
 
 export default function MarketGrid({ products, favorites, toggleFavorite, contact, user, shop = false, loading = false }) {
   const { pathname, search, hash } = useLocation();
@@ -15,6 +16,7 @@ export default function MarketGrid({ products, favorites, toggleFavorite, contac
       {products.map(product => {
         const saved = favorites.includes(product.id);
         const own = user && String(user.id) === String(product.userId);
+        const propertyType = getPropertyType(product);
         return (
           <article className="listing" key={product.id}>
             <Link to={"/product/" + product.id} state={{ from: { pathname, search, hash } }}>
@@ -25,12 +27,12 @@ export default function MarketGrid({ products, favorites, toggleFavorite, contac
                 {product.isPromoted && <span>Promocionado</span>}
               </div>
               <div className="listing-info">
-                <strong>{priceLabel(product.price)}</strong>
+                <strong>{priceLabel(product.price)}{isMonthlyRent(product) && <small className="rent-period">/ mes</small>}</strong>
                 <h3>{product.title}</h3>
                 <div className="listing-meta">
                   {shop && product.stock != null ? <span>{product.stock === 0 ? "Agotado" : product.stock + " en stock"}</span>
                     : product.location && <span><MapPin size={14}/>{product.location}</span>}
-                  <span>{product.condition}</span>
+                  {propertyType ? <span>{propertyType.short}</span> : <span>{product.condition}</span>}
                 </div>
               </div>
             </Link>

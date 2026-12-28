@@ -43,7 +43,7 @@
   align-items: center;
   gap: 26px;
 }
-.marketplace :is(.market-bar, .market-main, .market-dialog, .listing, .product-page, .access-dialog) :is(a, button):where(:not(.install-banner *)) {
+.marketplace :is(.market-bar, .market-main, .market-dialog, .listing, .product-page, .access-dialog, .install-banner) :is(a, button) {
   color: inherit;
   text-decoration: none;
   border: none;
@@ -190,6 +190,30 @@
 
 /* Home */
 .market-main { padding: 24px 0 52px; }
+.property-hub { margin: 30px 0 34px; }
+.property-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.property-header > svg { margin: 6px 5px 0; color: var(--green); }
+.property-header > div > span { color: var(--green); font-size: 11px; font-weight: 850; }
+.property-header h2 { margin: 2px 0; font-size: 25px; line-height: 1.2; font-weight: 850; }
+.property-header p { margin: 2px 0 0; color: var(--subtle); font-size: 14px; }
+.property-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.property-card { overflow: hidden; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: white; }
+.property-card-main { display: block; min-width: 0; }
+.property-card-image { display: block; width: 100%; aspect-ratio: 1.65; background-image: url("/inmuebles.jpg"); background-size: 300% 100%; background-position: 0% center; background-repeat: no-repeat; }
+.property-card-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.property-card-sale .property-card-image { background-position: 50% center; }
+.property-card-rent .property-card-image { background-position: 100% center; }
+.property-card-copy { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-content: start; column-gap: 7px; padding: 12px 12px 10px; }
+.property-card-copy > svg { grid-row: span 2; margin-top: 2px; color: var(--green); }
+.property-card-sale .property-card-copy > svg { color: var(--blue); }
+.property-card-rent .property-card-copy > svg { color: #b65b16; }
+.property-card-copy > strong { min-width: 0; font-size: 16px; font-weight: 800; line-height: 1.3; }
+.property-card-copy > small { grid-column: 2; min-height: 34px; margin-top: 2px; color: var(--subtle); font-size: 12px; line-height: 1.4; }
+.property-card-browse { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-top: 11px; color: var(--blue); font-size: 13px; font-weight: 750; }
+.marketplace .property-card-publish { display: flex; align-items: center; justify-content: center; min-height: 39px; gap: 5px; border-top: 1px solid var(--line); background: #f7fafc; color: var(--ink); font-size: 13px; font-weight: 750; }
+.marketplace .property-card:is(:hover, :focus-within) { border-color: #b7d2f6; box-shadow: 0 5px 16px #0e326310; }
+.marketplace .property-card-publish:hover { background: #eef5ff; color: var(--blue); }
+.rent-period { display: inline-block; white-space: nowrap; margin-left: 4px; color: var(--subtle); font-size: .68em; font-weight: 650; }
 .showcase {
   display: flex;
   align-items: center;
@@ -342,7 +366,41 @@
 .store-directory strong, .store-directory small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .store-directory small { color: var(--subtle); }
 .store-directory a:hover strong { color: var(--blue); }
-.market-main .install-banner { position: static; transform: none; margin: 32px auto 0; box-shadow: none; }
+.install-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  max-width: 580px;
+  padding: 14px 8px 14px 14px;
+  margin-bottom: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.install-banner img { background: white; border-radius: 8px; }
+.install-banner-title { font-size: 15px; font-weight: 800; line-height: 1.3; }
+.install-banner-subtitle { font-size: 13px; font-weight: 500; color: var(--subtle); }
+.marketplace .install-banner .install-btn { height: 42px; padding-inline: 15px; font-size: 14px; gap: 6px; }
+.marketplace .install-banner .install-close { color: var(--subtle); }
+.install-help ol { margin: 22px 0; padding-left: 22px; display: grid; gap: 15px; }
+.install-help li { padding-left: 5px; font-size: 15px; line-height: 1.5; }
+.install-help li::marker { color: var(--blue); font-weight: 800; }
+.install-help li svg { vertical-align: text-bottom; color: var(--blue); }
+.install-help .market-primary { width: 100%; }
+@media (max-width: 470px) {
+  .install-banner { gap: 6px; padding: 12px 4px 12px 12px; }
+  .install-banner img { width: 36px; }
+  .install-banner-title { font-size: 14px; }
+  .install-banner-subtitle { font-size: 12px; }
+  .marketplace .install-banner .install-btn { padding-inline: 12px; }
+}
+@media (max-width: 419px) {
+  .install-banner { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .install-banner img { display: none; }
+}
+@media (max-width: 360px) {
+  .install-banner .install-btn svg, .install-banner-subtitle { display: none; }
+}
 
 .marketplace .market-header .wordmark { color: var(--blue); }
 .wordmark svg path:nth-child(2) { fill: none; }
@@ -454,6 +512,17 @@
   .showcase + .market-categories { margin-top: 16px; }
   .market-categories { margin-bottom: 18px; }
   .market-heading h2 { font-size: 21px; }
+  .property-hub { margin: 22px 0 25px; }
+  .property-header h2 { font-size: 21px; }
+  .property-header p { max-width: 30ch; font-size: 12px; }
+  .property-grid { gap: 8px; }
+  .property-card-image { aspect-ratio: 1.15; }
+  .property-card-copy { grid-template-columns: 1fr; gap: 5px; padding: 9px 8px; }
+  .property-card-copy > svg { width: 18px; height: 18px; margin: 0; }
+  .property-card-copy > strong { font-size: 13px; line-height: 1.3; }
+  .property-card-copy > small { grid-column: 1; min-height: 34px; font-size: 10px; }
+  .property-card-browse { margin-top: 8px; font-size: 11px; }
+  .marketplace .property-card-publish { min-height: 35px; font-size: 11px; }
   .marketplace .market-heading .market-more { font-size: 13px; }
   .category-rail { margin: 4px calc(-1 * var(--gutter)) 0; padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); gap: 17px; }
   .category-rail span { width: 64px; height: 64px; }
@@ -500,6 +569,11 @@
   .market-tools label :is(span,svg:last-of-type) { display: none; }
 }
 @media (max-width: 380px) {
+  .property-grid { gap: 6px; }
+  .property-card-copy { padding-inline: 7px; }
+  .property-card-copy > strong { font-size: 12px; }
+  .property-card-copy > small { font-size: 9px; }
+  .property-card-browse { font-size: 10px; }
   .market-header .wordmark { font-size: 18px; }
   .market-city span:not(.gq-flag) { max-width: 74px; }
   .market-city .gq-flag + span { display: none; }

@@ -41,6 +41,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
     Tecnología: ["Móviles", "Ordenadores", "Consolas", "Audio", "TV y vídeo", "Accesorios", "Wearables", "Componentes", "Otros"],
     Moda: ["Hombre", "Mujer", "Niños", "Zapatos", "Bolsos", "Relojes", "Accesorios", "Otros"],
     Hogar: ["Muebles", "Decoración", "Cocina", "Electrodomésticos", "Jardín", "Limpieza", "Iluminación", "Otros"],
+    Inmuebles: ["Terrenos en venta", "Viviendas en venta", "Viviendas en alquiler"],
     Motor: ["Coches", "Motos", "Recambios", "Accesorios", "Neumáticos", "Herramientas", "Otros"],
     Gaming: ["Consolas", "Juegos", "PC Gaming", "Mandos", "Accesorios", "Coleccionables", "Otros"],
     Deporte: ["Fitness", "Fútbol", "Running", "Ciclismo", "Outdoor", "Natación", "Otros"],
@@ -367,11 +368,12 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                   <div className="pf-product-main">
                     <div className="pf-product-top">
                       <div className="pf-product-title">{p.title}</div>
-                      <div className="pf-product-price">{priceLabel(p.price)}</div>
+                      <div className="pf-product-price">{priceLabel(p.price)}{p.category === "Inmuebles" && p.subcategory === "Viviendas en alquiler" ? " / mes" : ""}</div>
                     </div>
                     <div className="pf-product-tags">
                       <span className="pf-tag">{catLabel}</span>
-                      <span className="pf-tag muted">{p.condition || "Como nuevo"}</span>
+                      {p.category !== "Inmuebles" && <span className="pf-tag muted">{p.condition || "Como nuevo"}</span>}
+                      {p.category === "Inmuebles" && p.subcategory === "Viviendas en alquiler" && <span className="pf-tag muted">Alquiler / mes</span>}
                     </div>
                     <div className="pf-product-actions">
                       <button className="pf-mini" type="button" disabled={busyId === p.id} onClick={() => openEdit(p)}>
