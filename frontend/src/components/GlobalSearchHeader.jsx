@@ -2,15 +2,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpRight, ChevronDown, Clock, Compass, Heart, MapPin, MessageCircle, Plus, Search, ShoppingBag, Store, UserRound, X } from "lucide-react";
 import { resolveImageSrc } from "../services/api";
-import { priceLabel } from "../services/format";
-import { matchesProduct } from "../services/catalog";
+import { listingPrice, matchesProduct } from "../services/catalog";
 
 export default function GlobalSearchHeader({ search, setSearch, products, resetCatalog, city, changeCity, cities, user, openAuth, savedCount }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(search);
+  const historyKey = user ? "mq_search_history:" + user.id : "mq_search_history";
   const [history, setHistory] = useState(() => {
     try {
-      const entries = JSON.parse(localStorage.getItem("mq_search_history"));
+      const entries = JSON.parse(localStorage.getItem(historyKey));
       return Array.isArray(entries) ? entries.filter(item => typeof item === "string").slice(0, 6) : [];
     } catch { return []; }
   });
@@ -23,8 +23,8 @@ export default function GlobalSearchHeader({ search, setSearch, products, resetC
     setQuery(search);
   }, [search, location.key]);
   useEffect(() => {
-    try { localStorage.setItem("mq_search_history", JSON.stringify(history)); } catch {}
-  }, [history]);
+    try { localStorage.setItem(historyKey, JSON.stringify(history)); } catch {}
+  }, [history, historyKey]);
 
   const suggestions = query.trim()
     ? products.filter(p => matchesProduct(p, query)).slice(0, 5)
@@ -64,9 +64,9 @@ export default function GlobalSearchHeader({ search, setSearch, products, resetC
           {open && (query.trim() || history.length > 0) ? (
             <div className="search-results" onMouseDown={event => event.preventDefault()}>
               {query.trim() ? <>
-                {suggestions.map(p => <Link key={p.id} to={"/product/" + p.id} state={{ from: {pathname: location.pathname} }}>
+                {suggestions.map(p => <Link key={p.id} to={"/product/" + p.id} state={{ from: {pathname: location.pathname, search: location.search} }}>
                   {p.imageUrl && <img src={resolveImageSrc(p.imageUrl)} alt="" />}
-                  <span>{p.title}<small>{priceLabel(p.price)}</small></span><ArrowUpRight size={17}/>
+                  <span>{p.title}<small>{listingPrice(p)}</small></span><ArrowUpRight size={17}/>
                 </Link>)}
                 <button type="submit"><Search size={17}/><span>Buscar “{query}”</span></button>
               </> : <>

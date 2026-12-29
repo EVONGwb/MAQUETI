@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BarChart3, Brush, Camera, Crown, Heart, LogOut, Package, Save, Store as StoreIcon, Trash2, Pencil, X } from "lucide-react";
-import { deleteProduct, fetchMyProfile, resolveImageSrc, updateMyProfile, updateProduct, uploadStoreMedia } from "../services/api";
-import { euroToFcfa, fcfaToEuro, priceLabel } from "../services/format";
+import { BarChart3, Brush, Camera, Crown, Heart, LogOut, Package, Save, ShieldCheck, Store as StoreIcon, Trash2, Pencil, X } from "lucide-react";
+import { deleteProduct, resolveImageSrc, updateMyProfile, updateProduct, uploadStoreMedia } from "../services/api";
+import { categoryNames, isMonthlyRent, listingPrice, propertyTypes, validateListing } from "../services/catalog";
+import { euroToFcfa, fcfaToEuro } from "../services/format";
 
 export default function ProfilePage({ user, myProducts, token, refreshData, onLogout }) {
   const navigate = useNavigate();
@@ -23,25 +24,12 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
   );
   const remaining = storeActive ? null : Math.max(0, freeLimit - activeCount);
 
-  const categories = [
-    "Tecnología",
-    "Moda",
-    "Hogar",
-    "Motor",
-    "Gaming",
-    "Deporte",
-    "Belleza",
-    "Coleccionismo",
-    "Niños",
-    "Mascotas",
-    "Servicios",
-    "Otros",
-  ];
+  const categories = categoryNames;
   const subcategoryMap = {
     Tecnología: ["Móviles", "Ordenadores", "Consolas", "Audio", "TV y vídeo", "Accesorios", "Wearables", "Componentes", "Otros"],
     Moda: ["Hombre", "Mujer", "Niños", "Zapatos", "Bolsos", "Relojes", "Accesorios", "Otros"],
     Hogar: ["Muebles", "Decoración", "Cocina", "Electrodomésticos", "Jardín", "Limpieza", "Iluminación", "Otros"],
-    Inmuebles: ["Terrenos en venta", "Viviendas en venta", "Viviendas en alquiler"],
+    Inmuebles: propertyTypes.map(type => type.label),
     Motor: ["Coches", "Motos", "Recambios", "Accesorios", "Neumáticos", "Herramientas", "Otros"],
     Gaming: ["Consolas", "Juegos", "PC Gaming", "Mandos", "Accesorios", "Coleccionables", "Otros"],
     Deporte: ["Fitness", "Fútbol", "Running", "Ciclismo", "Outdoor", "Natación", "Otros"],
@@ -104,40 +92,6 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
     }));
   }, [user?.name, user?.email, user?.avatarUrl, user?.bannerUrl, user?.themeColor]);
 
-  useEffect(() => {
-    if (!token) return;
-    let alive = true;
-    (async () => {
-      try {
-        const data = await fetchMyProfile(token);
-        if (!alive) return;
-        const u = data?.user;
-        if (!u) return;
-        const next = {
-          name: u.name || profile.name,
-          email: u.email || profile.email,
-          avatarUrl: u.avatarUrl || "",
-          bannerUrl: u.bannerUrl || "",
-          themeColor: u.themeColor || "#2563eb",
-        };
-        setProfile(next);
-        setProfileDraft({ name: next.name, avatarUrl: next.avatarUrl, bannerUrl: next.bannerUrl, themeColor: next.themeColor });
-        try {
-          localStorage.setItem("userName", next.name || "");
-          localStorage.setItem("userAvatarUrl", next.avatarUrl || "");
-          localStorage.setItem("userBannerUrl", next.bannerUrl || "");
-          localStorage.setItem("userThemeColor", next.themeColor || "");
-        } catch {
-          undefined;
-        }
-      } catch {
-        undefined;
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [token]);
 
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState({
@@ -199,6 +153,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
         bannerUrl: profileDraft.bannerUrl ? String(profileDraft.bannerUrl).trim() : null,
         themeColor: profileDraft.themeColor ? String(profileDraft.themeColor).trim() : null,
       };
+      if (!payload.name) throw new Error("Indica un nombre para tu perfil.");
       const data = await updateMyProfile(token, payload);
       const u = data?.user;
       if (u) {
@@ -211,14 +166,6 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
         };
         setProfile(next);
         setEditProfileOpen(false);
-        try {
-          localStorage.setItem("userName", next.name || "");
-          localStorage.setItem("userAvatarUrl", next.avatarUrl || "");
-          localStorage.setItem("userBannerUrl", next.bannerUrl || "");
-          localStorage.setItem("userThemeColor", next.themeColor || "");
-        } catch {
-          undefined;
-        }
         await doRefresh();
       }
     } catch (err) {
@@ -237,24 +184,34 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
   }, [profile?.name]);
 
   const saveEdit = async () => {
-    if (!editingId) return;
+    if (!editingId || busyId) return;
     setBusyId(editingId);
     try {
+      const amount = validateListing(draft);
+      const property = draft.category === "Inmuebles";
       const payload = {
         title: String(draft.title || "").trim(),
-        price: draft.price === "" ? undefined : fcfaToEuro(draft.price),
-        stock: draft.stock === "" ? null : Number(draft.stock),
+        price: fcfaToEuro(amount),
+        stock: property || draft.stock === "" ? null : Number(draft.stock),
         category: String(draft.category || "Otros").trim() || "Otros",
         subcategory: String(draft.subcategory || "").trim() || null,
-        condition: String(draft.condition || "Como nuevo").trim() || "Como nuevo",
+        condition: property ? "Inmueble" : String(draft.condition || "Como nuevo").trim() || "Como nuevo",
         location: String(draft.location || "").trim() || null,
         description: String(draft.description || "").trim() || null,
-        sku: String(draft.sku || "").trim() || null,
+        sku: property ? null : String(draft.sku || "").trim() || null,
         imageUrl: String(draft.imageUrl || "").trim() || null,
       };
+      const original = list.find(product => product.id === editingId);
+      if (original && payload.imageUrl !== (original.imageUrl || null)) {
+        const otherImages = (original.imageUrls || []).filter(url => url && url !== original.imageUrl);
+        payload.imageUrls = [...new Set([payload.imageUrl, ...otherImages].filter(Boolean))];
+        payload.imageUrl = payload.imageUrls[0] || null;
+      }
       await updateProduct(editingId, token, payload);
       await doRefresh();
       closeEdit();
+    } catch (error) {
+      alert(error.message || "No se pudo guardar el anuncio.");
     } finally {
       setBusyId(null);
     }
@@ -268,6 +225,8 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
       await deleteProduct(id, token);
       await doRefresh();
       if (editingId === id) closeEdit();
+    } catch (error) {
+      alert(error.message || "No se pudo eliminar el anuncio.");
     } finally {
       setBusyId(null);
     }
@@ -338,6 +297,10 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
           <Heart size={18} />
           Favoritos
         </button>
+        {user.isAdmin && <button className="pf-action" type="button" onClick={() => navigate("/admin")}>
+          <ShieldCheck size={18} />
+          Administración
+        </button>}
         <button className="pf-action danger" type="button" onClick={onLogout}>
           <LogOut size={18} />
           Cerrar sesión
@@ -368,7 +331,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                   <div className="pf-product-main">
                     <div className="pf-product-top">
                       <div className="pf-product-title">{p.title}</div>
-                      <div className="pf-product-price">{priceLabel(p.price)}{p.category === "Inmuebles" && p.subcategory === "Viviendas en alquiler" ? " / mes" : ""}</div>
+                      <div className="pf-product-price">{listingPrice(p)}</div>
                     </div>
                     <div className="pf-product-tags">
                       <span className="pf-tag">{catLabel}</span>
@@ -395,12 +358,12 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                             <input className="pf-input" value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
                           </div>
                           <div className="pf-field">
-                            <div className="pf-label">Precio (FCFA)</div>
+                            <div className="pf-label">{isMonthlyRent(draft) ? "Alquiler mensual" : "Precio"} (FCFA)</div>
                             <input className="pf-input" value={draft.price} onChange={(e) => setDraft((d) => ({ ...d, price: e.target.value }))} inputMode="decimal" />
                           </div>
                         </div>
 
-                        <div className="pf-grid2">
+                        {draft.category !== "Inmuebles" && <div className="pf-grid2">
                           <div className="pf-field">
                             <div className="pf-label">Stock</div>
                             <input className="pf-input" value={draft.stock} onChange={(e) => setDraft((d) => ({ ...d, stock: e.target.value }))} inputMode="numeric" />
@@ -409,7 +372,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                             <div className="pf-label">SKU</div>
                             <input className="pf-input" value={draft.sku} onChange={(e) => setDraft((d) => ({ ...d, sku: e.target.value }))} />
                           </div>
-                        </div>
+                        </div>}
 
                         <div className="pf-grid2">
                           <div className="pf-field">
@@ -419,7 +382,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                               value={draft.category}
                               onChange={(e) => {
                                 const next = e.target.value;
-                                setDraft((d) => ({ ...d, category: next || "Otros", subcategory: "" }));
+                                setDraft((d) => ({ ...d, category: next || "Otros", subcategory: "", condition: d.condition === "Inmueble" ? "Como nuevo" : d.condition }));
                               }}
                             >
                               {categories.map((c) => (
@@ -429,7 +392,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                               ))}
                             </select>
                             <select className="pf-input" value={draft.subcategory} onChange={(e) => setDraft((d) => ({ ...d, subcategory: e.target.value }))}>
-                              <option value="">Sin subcategoría</option>
+                              <option value="">{draft.category === "Inmuebles" ? "Selecciona un tipo" : "Sin subcategoría"}</option>
                               {(subcategoryMap[draft.category] || []).map((s) => (
                                 <option key={s} value={s}>
                                   {s}
@@ -437,15 +400,15 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                               ))}
                             </select>
                           </div>
-                          <div className="pf-field">
+                          {draft.category !== "Inmuebles" && <div className="pf-field">
                             <div className="pf-label">Condición</div>
                             <input className="pf-input" value={draft.condition} onChange={(e) => setDraft((d) => ({ ...d, condition: e.target.value }))} />
-                          </div>
+                          </div>}
                         </div>
 
                         <div className="pf-grid2">
                           <div className="pf-field">
-                            <div className="pf-label">Ubicación</div>
+                            <div className="pf-label">Ubicación{draft.category === "Inmuebles" ? " (obligatoria)" : ""}</div>
                             <input className="pf-input" value={draft.location} onChange={(e) => setDraft((d) => ({ ...d, location: e.target.value }))} />
                           </div>
                           <div className="pf-field">

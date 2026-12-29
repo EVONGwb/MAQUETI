@@ -28,7 +28,15 @@ El proyecto MAQUETI usa el plan gratuito y está separado de MIS_FINANZAS. Se mi
 
 Para que las cuentas antiguas se enlacen con sus datos, deben crear acceso en Supabase con el mismo correo y verificarlo. Mantén activada la confirmación de correo. El enlace se hace solo después de confirmar la dirección; los hashes antiguos no se exponen al navegador.
 
-Google necesita configuración adicional en Supabase: activar Google en Authentication > Sign In / Providers y añadir las credenciales OAuth del proyecto. Después configura `VITE_GOOGLE_CLIENT_ID` en local y en Vercel. Sin esa configuración, la entrada por email sigue disponible y Google se muestra como pendiente.
+Para el registro público y la recuperación de contraseña configura [SMTP en Supabase](https://supabase.com/docs/guides/auth/auth-smtp). El servidor por defecto solo envía al equipo del proyecto. En Authentication > URL Configuration, Site URL debe ser `https://maqueti.vercel.app`. No desactives la confirmación ni uses comodines para permitir redirecciones.
+
+1. En [Brevo Gratis](https://help.brevo.com/hc/es/articles/208580669-FAQ-Cu%C3%A1les-son-los-l%C3%ADmites-del-plan-Gratis), verifica el remitente y genera una clave SMTP exclusiva para MAQUETI. Desactiva el seguimiento de enlaces en los correos de autenticación.
+2. En Supabase > Authentication > Emails > SMTP, introduce el remitente verificado, nombre MAQUETI y los [datos SMTP de Brevo](https://help.brevo.com/hc/es/articles/7924908994450-Enviar-emails-transaccionales-con-Brevo-SMTP) (servidor, puerto 587, usuario SMTP y clave SMTP). No uses la contraseña de tu cuenta ni una clave de API. Guarda estos secretos únicamente en el panel del proveedor.
+3. Antes del lanzamiento, verifica el registro y la recuperación con un correo propio externo al equipo. Prueba también el cierre de sesión y el chat con dos cuentas de prueba, sin usar datos de clientes.
+
+Google solo se muestra si está habilitado en Supabase > Authentication > Sign In / Providers y existe `VITE_GOOGLE_CLIENT_ID` en el frontend. El secreto OAuth va solo en Supabase.
+
+Pruebas locales desde la raíz: `node --test frontend/tests/phase1.test.mjs` y `npm --prefix frontend run build`.
 
 ## Vercel
 

@@ -10,8 +10,8 @@ import AdminLogin from "./src/pages/admin/AdminLogin";
 import GlobalSearchHeader from "./src/components/GlobalSearchHeader";
 import InstallPrompt from "./src/components/InstallPrompt";
 import { createProduct, fetchMyProducts as loadMyProducts, fetchProducts, getCurrentProfile, uploadProductImage } from "./src/services/api";
-import { categoryNames, initialFilters, propertyTypes } from "./src/services/catalog";
-import { requireSupabase } from "./src/services/supabase";
+import { categoryNames, initialFilters, propertyTypes, validateListing } from "./src/services/catalog";
+import { isRecoveryLink, requireSupabase } from "./src/services/supabase";
 import { fcfaToEuro, priceLabel } from "./src/services/format";
 
 const ChatListPage = lazy(() => import("./src/pages/ChatPage").then(module => ({ default: module.ChatListPage })));
@@ -94,6 +94,12 @@ const AddProductView = ({ token, onCreated }) => {
   const handleImageChange = (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
+    if (files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+      e.target.value = "";
+      setMessage("Usa imágenes JPG, PNG o WebP de hasta 5 MB.");
+      return;
+    }
+    setMessage("");
 
     setImages((prev) => {
       const next = [...prev];
@@ -164,18 +170,17 @@ const AddProductView = ({ token, onCreated }) => {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (uploading) return;
     setUploading(true);
     setMessage("");
     setLimitInfo(null);
 
     try {
       const cleanTitle = String(title || "").trim();
-      const priceValue = Number(String(price || "").replace(",", "."));
       const finalCondition = category === "Inmuebles" ? "Inmueble" : condition === "Otro" ? String(customCondition || "").trim() : String(condition || "").trim();
       const finalLocation = city === "Otra" ? String(customCity || "").trim() : String(city || "").trim();
 
-      if (cleanTitle.length < 3) throw new Error("Pon un título más claro (mínimo 3 caracteres).");
-      if (!Number.isFinite(priceValue) || priceValue <= 0) throw new Error("Pon un precio válido.");
+      const priceValue = validateListing({ title, price, category, subcategory, location: finalLocation, stock });
       if (!finalCondition) throw new Error("Selecciona una condición.");
 
       const filesToUpload = images.map((x) => x?.file).filter(Boolean).slice(0, 5);
@@ -190,14 +195,14 @@ const AddProductView = ({ token, onCreated }) => {
           title: cleanTitle,
           price: fcfaToEuro(priceValue),
           description: description || null,
-          stock: stock === "" ? null : Number(stock),
+          stock: category === "Inmuebles" || stock === "" ? null : Number(stock),
           category,
           subcategory: subcategory || null,
           condition: finalCondition,
           location: finalLocation || null,
-          sku: sku || null,
+          sku: category === "Inmuebles" ? null : sku.trim() || null,
           imageUrl: uploadedUrls[0] || null,
-          imageUrls: uploadedUrls.length ? uploadedUrls : null,
+          imageUrls: uploadedUrls,
       });
       
       setMessage(data.message || "Producto creado");
@@ -416,7 +421,7 @@ const AddProductView = ({ token, onCreated }) => {
                   ))}
                 </select>
                 <select className="post-input" value={subcategory} onChange={(e) => setSubcategory(e.target.value)} aria-label={category === "Inmuebles" ? "Tipo de inmueble" : "Subcategoría"}>
-                  <option value="">Sin subcategoría</option>
+                  <option value="">{category === "Inmuebles" ? "Selecciona un tipo (obligatorio)" : "Sin subcategoría"}</option>
                   {subOptions.map((s) => (
                     <option key={s} value={s}>
                       {s}
@@ -426,9 +431,9 @@ const AddProductView = ({ token, onCreated }) => {
               </div>
 
               <div className="post-field">
-                <div className="post-label">Ubicación (Guinea Ecuatorial, opcional)</div>
+                <div className="post-label">Ubicación {category === "Inmuebles" ? "(obligatoria)" : "(opcional)"}</div>
                 <select className="post-input" value={city} onChange={(e) => setCity(e.target.value)} aria-label="Ciudad">
-                  <option value="">Selecciona ciudad (opcional)</option>
+                  <option value="">Selecciona ciudad</option>
                   {cities.map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -474,7 +479,7 @@ const AddProductView = ({ token, onCreated }) => {
           <button type="submit" className="primary-btn post-submit" disabled={!canSubmit}>
             {uploading ? "Publicando..." : "Publicar"}
           </button>
-          {message ? <div className="post-msg">{message}</div> : null}
+          {message ? <div className="post-msg" role="status">{message}</div> : null}
         </div>
       </form>
     </div>
@@ -482,9 +487,12 @@ const AddProductView = ({ token, onCreated }) => {
 };
 
 function App() {
-  const [isLogged, setIsLogged] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [authMode, setAuthMode] = useState("login");
   const [token, setToken] = useState("");
   const [user, setUser] = useState(null);
+  const isLogged = Boolean(user);
+  const requestId = useRef(0);
   const [products, setProducts] = useState([]);
   const [myProducts, setMyProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -498,23 +506,28 @@ function App() {
   const content = useRef(null);
   const scrollPositions = useRef(new Map());
   const authDestination = useRef("");
-  const [favorites, setFavorites] = useState(() => {
+  const favoritesKey = user ? "favorites:" + user.id : "favorites";
+  const [savedList, setSavedList] = useState(null);
+  const favorites = useMemo(() => {
+    if (savedList?.key === favoritesKey) return savedList.items;
     try {
-      const saved = JSON.parse(localStorage.getItem("favorites"));
+      const saved = JSON.parse(localStorage.getItem(favoritesKey));
       return Array.isArray(saved) ? saved : [];
     } catch { return []; }
-  });
+  }, [favoritesKey, savedList]);
 
   const navigate = useNavigate();
 
   useEffect(() => {
-    try { localStorage.setItem("favorites", JSON.stringify(favorites)); } catch {}
-  }, [favorites]);
+    if (!savedList) return;
+    try { localStorage.setItem(savedList.key, JSON.stringify(savedList.items)); } catch {}
+  }, [savedList]);
 
   const toggleFavorite = (id) => {
-    setFavorites((prev) => 
-      prev.includes(id) ? prev.filter((favId) => favId !== id) : [...prev, id]
-    );
+    setSavedList({
+      key: favoritesKey,
+      items: favorites.includes(id) ? favorites.filter(favId => favId !== id) : [...favorites, id],
+    });
   };
   const location = useLocation();
 
@@ -523,7 +536,6 @@ function App() {
     setFilters(initialFilters);
     setActiveCategory("");
     setSearch("");
-    if (location.search) navigate(location.pathname, { replace: true });
   };
   const rememberScroll = (event) => {
     const positions = scrollPositions.current;
@@ -552,152 +564,151 @@ function App() {
     };
   }, [location.key]);
 
-  const openAuth = useCallback((reason, destination = location.pathname) => {
+  const openAuth = useCallback((reason, destination = location.pathname + location.search) => {
     authDestination.current = destination;
+    setAuthMode("login");
     setAuthError("");
     setAuthReason(reason || "");
     setShowAuth(true);
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   const closeAuth = () => {
+    authDestination.current = "";
+    setAuthMode("login");
     setShowAuth(false);
     setAuthReason("");
     setAuthError("");
   };
 
-  const refreshData = async (tkn, usr) => {
+  const refreshData = useCallback(async (tkn, usr, updateProfile = true) => {
+    const id = ++requestId.current;
     setLoading(true);
     setError("");
     try {
       const { products: all } = await fetchProducts();
+      if (id !== requestId.current) return;
       setProducts(all || []);
       if (tkn && usr?.id) {
-        const [mine, profile] = await Promise.all([loadMyProducts(), getCurrentProfile()]);
+        const [mine, profile] = await Promise.all([loadMyProducts(), updateProfile ? getCurrentProfile() : usr]);
+        if (id !== requestId.current || profile?.id !== usr.id) return;
         setMyProducts(mine);
-        if (profile) setUser(profile);
-      } else {
-        setMyProducts([]);
+        if (updateProfile) setUser(profile);
       }
     } catch (e) {
-      setError(e?.message || "Error al cargar datos");
+      if (id === requestId.current) setError(e?.message || "Error al cargar datos");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    let active = true;
-    localStorage.removeItem("token");
-    const client = requireSupabase();
-    const hydrate = async (session) => {
-      if (!active) return;
-      if (!session) {
-        setIsLogged(false);
-        setToken("");
-        setUser(null);
-        await refreshData("", null);
-        return;
-      }
-      setToken(session.access_token);
-      try {
-        const profile = await getCurrentProfile();
-        if (!active) return;
-        if (!profile) {
-          setIsLogged(false);
-          setUser(null);
-          await refreshData("", null);
-          setAuthError("Verifica el correo de tu cuenta para activar el perfil de MAQUETI.");
-          return;
-        }
-        setIsLogged(true);
-        setUser(profile);
-        await refreshData(session.access_token, profile);
-      } catch (authError) {
-        if (active) {
-          await refreshData("", null);
-          setAuthError(authError?.message || "No se pudo cargar tu cuenta");
-        }
-      }
-    };
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
-      window.setTimeout(() => { void hydrate(session); }, 0);
-    });
-    return () => {
-      active = false;
-      subscription.unsubscribe();
-    };
   }, []);
 
-  const onAuthSuccess = async (session) => {
-    if (!session?.access_token) return;
-    const profile = await getCurrentProfile();
-    if (!profile) {
-      setAuthError("Verifica tu correo para vincular tu perfil y tus publicaciones anteriores.");
-      return;
+  useEffect(() => {
+    let revision = 0;
+    let currentId;
+    let timer;
+    let recovery = isRecoveryLink;
+    const client = requireSupabase();
+    try {
+      for (const key of ["token", "userName", "userAvatarUrl", "userBannerUrl", "userThemeColor"]) {
+        localStorage.removeItem(key);
+      }
+    } catch { /* Private browsing can block storage. */ }
+    // A mail link opened over the same URL only changes the fragment. Re-run the SDK callback.
+    const handleAuthLink = () => {
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      if (params.has("access_token") || params.has("error_description") || params.has("error_code")) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("hashchange", handleAuthLink);
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    if (hash.has("error_code") || hash.has("error_description")) {
+      setAuthError("El enlace ha caducado o no es válido. Solicita uno nuevo.");
+      setShowAuth(true);
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     }
-    setToken(session.access_token);
-    setUser(profile);
-    setIsLogged(true);
-    await refreshData(session.access_token, profile);
+    const hydrate = async (session, version) => {
+      let profile = null;
+      if (session) {
+        try {
+          profile = await getCurrentProfile();
+          if (version !== revision) return;
+          if (!profile || profile.status !== "active" || profile.authUserId !== session.user.id) {
+            setAuthError(profile?.status && profile.status !== "active" ? "Esta cuenta está suspendida." : "Confirma tu correo para acceder al perfil de MAQUETI.");
+            setShowAuth(true);
+            profile = null;
+          }
+        } catch {
+          if (version !== revision) return;
+          setAuthError("No se pudo cargar tu cuenta. Vuelve a iniciar sesión.");
+          setShowAuth(true);
+        }
+      }
+      currentId = profile ? session.user.id : null;
+      setToken(profile ? session.access_token : "");
+      setUser(profile);
+      setAuthReady(true);
+      if (recovery) {
+        if (profile && !window.location.hash) {
+          setAuthMode("recovery");
+        } else {
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+          setAuthError("No se pudo validar el enlace de recuperación. Solicita uno nuevo.");
+        }
+        setShowAuth(true);
+      }
+      recovery = false;
+      void refreshData(session?.access_token, profile, false);
+    };
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      if (session && session.user.id === currentId && event !== "SIGNED_IN") {
+        setToken(session.access_token);
+        return;
+      }
+      if (event === "SIGNED_OUT" || (currentId && currentId !== session?.user.id)) {
+        setSearch("");
+        setFilters(initialFilters);
+        setActiveCategory("");
+        setSavedList(null);
+        setAuthMode("login");
+        setShowAuth(false);
+        authDestination.current = "";
+      }
+      if (!session || session.user.id !== currentId) {
+        setUser(null);
+        setToken("");
+        setMyProducts([]);
+        currentId = undefined;
+      }
+      ++requestId.current;
+      const version = ++revision;
+      // Do not call another Supabase Auth method while the SDK holds its session lock.
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => hydrate(session, version), 0);
+    });
+    return () => {
+      ++revision;
+      ++requestId.current;
+      window.clearTimeout(timer);
+      window.removeEventListener("hashchange", handleAuthLink);
+      subscription.unsubscribe();
+    };
+  }, [refreshData]);
+
+  useEffect(() => {
+    if (!isLogged || !showAuth || authMode === "recovery") return;
+    const destination = authDestination.current;
     closeAuth();
-    let redirectTo = authDestination.current || "/";
-    try {
-      const v = sessionStorage.getItem("maqueti_auth_redirect");
-      if (location.pathname === "/login" && v?.startsWith("/admin")) redirectTo = v;
-      sessionStorage.removeItem("maqueti_auth_redirect");
-    } catch {
-      undefined;
-    }
-    if (redirectTo !== location.pathname) navigate(redirectTo);
-  };
-
-  const handleGoogleSuccess = async (credentialResponse) => {
-    try {
-      const { data, error: authError } = await requireSupabase().auth.signInWithIdToken({ provider: "google", token: credentialResponse.credential });
-      if (authError) throw authError;
-      await onAuthSuccess(data.session);
-    } catch (e) {
-      setAuthError(e?.message || "Error al iniciar sesión");
-    }
-  };
-
-  const handlePasswordLogin = async ({ email, password }) => {
-    setAuthError("");
-    try {
-      const { data, error: authError } = await requireSupabase().auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
-      if (authError) throw new Error(`${authError.message}. Si ya tenías una cuenta, regístrate con el mismo correo y confirma el mensaje de verificación para recuperar tus datos.`);
-      await onAuthSuccess(data.session);
-    } catch (e) {
-      const msg = e?.message || "Error al iniciar sesión";
-      setAuthError(msg);
-    }
-  };
-
-  const handlePasswordRegister = async ({ name, email, password }) => {
-    setAuthError("");
-    try {
-      const { data, error: authError } = await requireSupabase().auth.signUp({
-        email: email.trim().toLowerCase(), password,
-        options: { data: { name: String(name || "").trim() }, emailRedirectTo: window.location.origin },
-      });
-      if (authError) throw authError;
-      if (data.session) await onAuthSuccess(data.session);
-      else setAuthError("Te hemos enviado un correo. Confirma la dirección para activar la cuenta y vincular tus datos anteriores.");
-    } catch (e) {
-      const msg = e?.message || "Error al registrarse";
-      setAuthError(msg);
-    }
-  };
+    if (destination && destination !== location.pathname + location.search) navigate(destination);
+  }, [isLogged, showAuth, authMode, location.pathname, location.search, navigate]);
 
   const handleLogout = async () => {
-    await requireSupabase().auth.signOut();
-    setIsLogged(false);
-    setToken("");
-    setUser(null);
-    setMyProducts([]);
-    setError("");
-    refreshData("", null);
-    navigate("/");
+    const { error: logoutError } = await requireSupabase().auth.signOut({ scope: "local" });
+    if (logoutError) {
+      window.alert("No se pudo cerrar la sesión. Comprueba tu conexión y vuelve a intentarlo.");
+      return;
+    }
+    navigate("/", { replace: true });
   };
 
   const activePath = location.pathname;
@@ -710,6 +721,7 @@ function App() {
     <div className={hideNav && activePath !== "/login" ? "app-layout" : "app-layout marketplace"}>
       {!hideNav && (
         <GlobalSearchHeader
+          key={user?.id ?? "guest"}
           search={search}
           setSearch={setSearch}
           products={products}
@@ -727,6 +739,8 @@ function App() {
       )}
       <div className="main-content" ref={content} onScroll={rememberScroll}>
         <Suspense fallback={<div className="market-empty" role="status">Cargando…</div>}>
+        {!authReady && !["/", "/explore", "/stores", "/favorites"].includes(activePath) ?
+          <div className="market-empty" role="status">Comprobando sesión…</div> :
         <Routes>
           <Route path="/login" element={<AdminLogin isLogged={isLogged} user={user} openAuth={openAuth} />} />
           <Route
@@ -781,7 +795,7 @@ function App() {
           <Route
             path="/add"
             element={
-              isLogged ? <AddProductView token={token} onCreated={() => refreshData(token, user)} /> : <AuthRequiredView
+              isLogged ? <AddProductView key={pendingProperty?.id} token={token} onCreated={() => refreshData(token, user)} /> : <AuthRequiredView
                 title={pendingProperty ? "Publicar " + pendingProperty.label.toLowerCase() : "Subir Producto"}
                 message={pendingProperty ? "Crea tu anuncio inmobiliario y conecta directamente con compradores o inquilinos." : "Regístrate o inicia sesión para publicar productos."}
                 onLogin={() => openAuth(pendingProperty ? "Inicia sesión para publicar tu anuncio inmobiliario." : "Regístrate o inicia sesión para publicar productos.", activePath + location.search)}
@@ -828,7 +842,7 @@ function App() {
           <Route
             path="/chats"
             element={
-              isLogged ? <ChatListPage token={token} user={user} /> : <AuthRequiredView title="Mensajes" message="Regístrate o inicia sesión para ver tus chats." onLogin={() => openAuth("Regístrate o inicia sesión para ver tus chats.")} />
+              isLogged ? <ChatListPage key={user.id} token={token} user={user} /> : <AuthRequiredView title="Mensajes" message="Regístrate o inicia sesión para ver tus chats." onLogin={() => openAuth("Regístrate o inicia sesión para ver tus chats.")} />
             }
           />
           <Route
@@ -838,23 +852,20 @@ function App() {
             }
           />
           <Route path="*" element={<Navigate to="/" />} />
-        </Routes>
+        </Routes>}
         </Suspense>
         <InstallPrompt />
       </div>
 
       {hideNav ? null : <BottomNav resetCatalog={resetCatalog} isLogged={isLogged} openAuth={openAuth} />}
-      <AuthPrompt
-        open={showAuth}
-        message={authReason || "Regístrate para chatear, guardar favoritos y comprar"}
+      {showAuth && <AuthPrompt
+        key={authMode}
+        initialMode={authMode}
+        message={authReason || "Inicia sesión con tu correo de MAQUETI."}
         error={authError}
         clearError={() => setAuthError("")}
         onClose={closeAuth}
-        onGoogleSuccess={handleGoogleSuccess}
-        onGoogleError={() => setAuthError("Error al iniciar sesión")}
-        onEmailLogin={handlePasswordLogin}
-        onEmailRegister={handlePasswordRegister}
-      />
+      />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchMyStore, resolveImageSrc, uploadMyStoreAsset, upsertMyStore, updateProduct } from "../services/api";
-import { priceLabel } from "../services/format";
+import { listingPrice } from "../services/catalog";
 
 const statusLabel = (s) => {
   const v = String(s || "published");
@@ -18,7 +18,6 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [store, setStore] = useState(null);
-  const [needsSubscription, setNeedsSubscription] = useState(false);
   const [lockedByAdmin, setLockedByAdmin] = useState(false);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("dashboard");
@@ -49,7 +48,6 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
     const load = async () => {
       setLoading(true);
       setError("");
-      setNeedsSubscription(false);
       setLockedByAdmin(false);
       try {
         if (!token) {
@@ -83,11 +81,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
           onRequireAuth?.("Regístrate o inicia sesión para gestionar tu tienda.");
           return;
         }
-        if (e?.status === 402 || e?.code === "STORE_SUBSCRIPTION_REQUIRED") {
-          setNeedsSubscription(true);
-          return;
-        }
-        if (e?.status === 403 || e?.code === "STORE_SUBSCRIPTION_LOCKED") {
+        if (e?.status === 402 || e?.code === "STORE_SUBSCRIPTION_REQUIRED" || e?.status === 403 || e?.code === "STORE_SUBSCRIPTION_LOCKED") {
           setLockedByAdmin(true);
           return;
         }
@@ -189,11 +183,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
       setBannerFile(null);
       setTab("dashboard");
     } catch (e) {
-      if (e?.status === 402 || e?.code === "STORE_SUBSCRIPTION_REQUIRED") {
-        setNeedsSubscription(true);
-        return;
-      }
-      if (e?.status === 403 || e?.code === "STORE_SUBSCRIPTION_LOCKED") {
+      if (e?.status === 402 || e?.code === "STORE_SUBSCRIPTION_REQUIRED" || e?.status === 403 || e?.code === "STORE_SUBSCRIPTION_LOCKED") {
         setLockedByAdmin(true);
         return;
       }
@@ -215,7 +205,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
     return { okName, okImages, okDesc, okBrand, score };
   }, [form, logoFile, bannerFile]);
 
-  const StoreDesigner = ({ mode }) => {
+  const renderStoreDesigner = (mode) => {
     return (
       <div className="store-create">
         <div className="store-create-hero">
@@ -466,38 +456,17 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
     );
   }
 
-  if (needsSubscription) {
+  if (lockedByAdmin || (!user.isAdmin && user.storeSubscriptionStatus !== "active")) {
     return (
       <div className="view-container">
-        <h2>Activa tu Tienda</h2>
+        <h2>Mi tienda</h2>
         <div className="empty-state">
-          <h4>Modo Tienda (suscripción)</h4>
-          <p>Crea tu tienda, personalízala, controla stock y publica productos con estados.</p>
+          <h4>La tienda aún no está habilitada en tu cuenta.</h4>
+          <p>Puedes publicar hasta 10 anuncios gratis desde tu perfil.</p>
         </div>
         <div className="btn-row">
-          <button className="primary-btn" type="button" onClick={() => navigate("/explore")}>
-            Ver planes
-          </button>
-          <button className="secondary-btn" type="button" onClick={() => navigate("/")}>
-            Ahora no
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (lockedByAdmin) {
-    return (
-      <div className="view-container">
-        <h2>Modo Tienda</h2>
-        <div className="empty-state">
-          <h4>Activación reservada</h4>
-          <p>La activación de pagos (Stripe/PayPal) está bloqueada hasta que el admin la habilite.</p>
-        </div>
-        <div className="btn-row">
-          <button className="primary-btn" type="button" onClick={() => navigate("/")}>
-            Entendido
-          </button>
+          <button className="primary-btn" type="button" onClick={() => navigate("/add")}>Publicar anuncio</button>
+          <button className="secondary-btn" type="button" onClick={() => navigate("/profile")}>Mi perfil</button>
         </div>
       </div>
     );
@@ -506,7 +475,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
   if (!store) {
     return (
       <div className="view-container">
-        <StoreDesigner mode="create" />
+        {renderStoreDesigner("create")}
       </div>
     );
   }
@@ -569,9 +538,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
         </div>
       ) : null}
 
-      {tab === "design" ? (
-        <StoreDesigner mode="edit" />
-      ) : null}
+      {tab === "design" && renderStoreDesigner("edit")}
 
       {tab === "products" ? (
         myProducts.length === 0 ? (
@@ -594,7 +561,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
                   <div className="inv-info">
                     <h4>{p.title}</h4>
                     <p>
-                      {priceLabel(p.price)} · {statusLabel(p.status)}
+                      {listingPrice(p)} · {statusLabel(p.status)}
                     </p>
                   </div>
                 </div>
@@ -606,16 +573,23 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
                     <option value="sold_out">Agotado</option>
                     <option value="archived">Archivado</option>
                   </select>
-                  <input
+                  {p.category !== "Inmuebles" && <input
+                    aria-label={"Stock de " + p.title} min="0" step="1" max="2147483647"
                     style={{ width: 88 }}
                     type="number"
                     placeholder="Stock"
                     defaultValue={p.stock ?? ""}
                     onBlur={(e) => {
                       const v = e.target.value;
+                      if (!e.target.validity.valid) {
+                        setError("Indica un stock entero igual o mayor que cero.");
+                        e.target.value = p.stock ?? "";
+                        return;
+                      }
+                      if (v === String(p.stock ?? "")) return;
                       updateOneProduct(p.id, { stock: v === "" ? null : Number(v) });
                     }}
-                  />
+                  />}
                 </div>
               </div>
             ))}

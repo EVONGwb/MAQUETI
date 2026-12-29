@@ -2,8 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowDownUp, ArrowRight, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Grid2X2, Heart, House, KeyRound, Plus, SearchX, SlidersHorizontal, Store, TreePine, X } from "lucide-react";
 import { createOrGetConversation, fetchPromotedProducts, fetchPublicStores, resolveImageSrc } from "../services/api";
-import { categoryNames, initialFilters, isPropertyProduct, propertyTypes, selectProducts } from "../services/catalog";
-import { priceLabel } from "../services/format";
+import { categoryNames, initialFilters, isPropertyProduct, listingPrice, propertyTypes, selectProducts } from "../services/catalog";
 import MarketGrid from "../components/MarketGrid.jsx";
 
 function Showcase({ products, publish }) {
@@ -24,7 +23,7 @@ function Showcase({ products, publish }) {
           <div className="showcase-text">
             <small>{current.category}</small>
             <h2>{current.title}</h2>
-            <strong>{priceLabel(current.price)}</strong>
+            <strong>{listingPrice(current)}</strong>
             <span>Ver producto <ArrowRight size={17}/></span>
           </div>
           <img src={resolveImageSrc(current.imageUrl)} alt={current.title} />
@@ -75,7 +74,7 @@ function PropertyHub({ products }) {
         {propertyTypes.map(type => {
           const Icon = propertyIcons[type.icon];
           const count = counts[type.label] || 0;
-          const featured = products.find(product => product.subcategory === type.label && product.imageUrl);
+          const featured = products.find(product => isPropertyProduct(product) && product.subcategory === type.label && product.imageUrl);
           return (
             <article key={type.id} className={"property-card property-card-" + type.id}>
               <Link className="property-card-main" to={"/explore?inmueble=" + type.id}
@@ -161,12 +160,12 @@ function CatalogDialog({ mode, close, choose, categories, activeCategory, filter
               <label>Hasta (FCFA)<input name="max" type="number" inputMode="numeric" min="0" placeholder="Sin límite" value={draft.max} onChange={update}/></label>
             </div>
             {invalid ? <span role="alert">El mínimo no puede superar el máximo.</span> : null}
-            <label>Estado
+            {activeCategory !== "Inmuebles" && <label>Estado
               <select name="condition" value={draft.condition} onChange={update}>
                 <option value="">Cualquier estado</option>
                 {[...new Set(products.map(p => p.condition).filter(Boolean))].map(name => <option key={name}>{name}</option>)}
               </select>
-            </label>
+            </label>}
             <div className="market-heading">
               <button type="button" className="market-more" onClick={() => setDraft({...initialFilters, order: filters.order})}>Limpiar</button>
               <button className="market-primary" disabled={Boolean(invalid)}>Ver {count} {count === 1 ? "resultado" : "resultados"}</button>
@@ -216,7 +215,7 @@ function Stores({ directory = false }) {
   );
 }
 
-export default function HomePage({ products, search, setSearch, activeCategory, setActiveCategory, loading, error, favorites, toggleFavorite, user, openAuth, filters, setFilters, cities, resetCatalog }) {
+export default function HomePage({ products, search, setSearch, activeCategory: category, setActiveCategory, loading, error, favorites, toggleFavorite, user, openAuth, filters: appliedFilters, setFilters, cities, resetCatalog }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { pathname } = location;
@@ -226,6 +225,12 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
   const saved = pathname === "/favorites";
   const home = pathname === "/" || pathname === "/unicorn";
   const propertyType = propertyTypes.find(type => type.id === new URLSearchParams(location.search).get("inmueble"));
+  const activeCategory = propertyType ? "Inmuebles" : category;
+  const scopedProducts = useMemo(() => propertyType
+    ? products.filter(p => isPropertyProduct(p) && p.subcategory === propertyType.label)
+    : products, [products, propertyType]);
+  const filters = useMemo(() => activeCategory === "Inmuebles"
+    ? { ...appliedFilters, condition: "" } : appliedFilters, [appliedFilters, activeCategory]);
   const placement = saved || pathname === "/stores" ? "" : search ? "search" : activeCategory ? "category" : home ? "home" : "";
   const count = [filters.city, filters.condition, filters.min || filters.max].filter(Boolean).length;
   const filtered = Boolean(search || activeCategory || count || propertyType);
@@ -245,17 +250,17 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
 
   const results = useMemo(() => {
     if (saved) return products.filter(p => favorites.includes(p.id));
-    const list = selectProducts(products, search, propertyType ? "Inmuebles" : activeCategory, filters)
-      .filter(product => !propertyType || product.subcategory === propertyType.label)
+    const list = selectProducts(scopedProducts, search, activeCategory, filters)
       .map(p => promoted.includes(p.id) ? {...p, isPromoted: true} : p);
     if (filters.order === "recommended") list.sort((a, b) => Number(promoted.includes(b.id)) - Number(promoted.includes(a.id)));
     return list;
-  }, [products, search, activeCategory, filters, saved, favorites, promoted, propertyType]);
+  }, [products, search, activeCategory, filters, saved, favorites, promoted, scopedProducts]);
 
   const choose = name => {
     setDialog("");
     setActiveCategory(name);
-    if (home && name) navigate("/explore");
+    if (name === "Inmuebles" || propertyType) setFilters({ ...filters, condition: "" });
+    if (propertyType || (home && name)) navigate("/explore");
   };
   const publish = () => user ? navigate("/add") : openAuth("Inicia sesión para publicar tu producto.", "/add");
   const publishProperty = type => user
@@ -266,7 +271,7 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
     if (!user) return openAuth("Inicia sesión para hablar con el vendedor.", "/product/" + product.id);
     try {
       const data = await createOrGetConversation(product.id);
-      navigate("/chats/" + data.conversation.id, {state: {from: pathname}});
+      navigate("/chats/" + data.conversation.id, {state: {from: {pathname, search: location.search}}});
     } catch (e) { setChatError(e.message); }
   };
   if (pathname === "/stores") return <main className="market-width market-main"><Stores directory/></main>;
@@ -290,26 +295,27 @@ export default function HomePage({ products, search, setSearch, activeCategory, 
         </div>
         {!saved && filtered && <div className="active-filters">
           {search && <button onClick={() => setSearch("")}>{search}<X size={14}/></button>}
-          {propertyType && <button onClick={() => navigate("/explore")}>{propertyType.label}<X size={14}/></button>}
-          {activeCategory && <button onClick={() => choose("")}>{activeCategory}<X size={14}/></button>}
+          {propertyType && <button onClick={() => choose("")}>{propertyType.label}<X size={14}/></button>}
+          {!propertyType && activeCategory && <button onClick={() => choose("")}>{activeCategory}<X size={14}/></button>}
           {["city", "condition", "min", "max"].map(key => filters[key] && <button key={key} onClick={() => setFilters({...filters, [key]: ""})}>
             {key === "min" ? "Desde " : key === "max" ? "Hasta " : ""}{filters[key]}{["min", "max"].includes(key) && " FCFA"}<X size={14}/>
           </button>)}
-          <button onClick={resetCatalog}>Limpiar todo</button>
+          <button onClick={() => {resetCatalog(); if (propertyType) navigate("/explore", {replace: true});}}>Limpiar todo</button>
         </div>}
         {chatError && <p role="alert">{chatError}</p>}
         {loading || results.length ? <MarketGrid products={results} loading={loading} favorites={favorites} toggleFavorite={toggleFavorite} contact={contact} user={user}/> :
           <div className="market-empty">
             {saved ? <Heart size={34}/> : <SearchX size={34}/>}
-            <h3>{error ? "No se pudo cargar el catálogo" : saved ? "Aún no tienes favoritos" : propertyType ? "Aún no hay " + propertyType.label.toLowerCase() : "No hay productos disponibles"}</h3>
+            <h3>{error ? "No se pudo cargar el catálogo" : saved ? "Aún no tienes favoritos" : propertyType && !scopedProducts.length ? "Aún no hay " + propertyType.label.toLowerCase() : "No hay resultados con estos filtros"}</h3>
             {error ? <button className="market-more" onClick={() => window.location.reload()}>Reintentar</button> :
+              propertyType && scopedProducts.length ? <button className="market-more" onClick={resetCatalog}>Quitar filtros</button> :
               propertyType ? <button className="market-primary" type="button" onClick={() => publishProperty(propertyType)}><Plus size={18}/>Publicar el primer anuncio</button> :
               <Link className="market-more" to="/explore" onClick={resetCatalog}>Ver todos los productos <ArrowRight size={17}/></Link>}
           </div>}
       </section>
       {home && !filtered && <Stores />}
       {dialog && <CatalogDialog mode={dialog} close={() => setDialog("")} categories={categories} choose={choose} activeCategory={activeCategory}
-        filters={filters} cities={cities} products={products} search={search} apply={value => {setFilters(value); setDialog("");}}/>}
+        filters={filters} cities={cities} products={scopedProducts} search={search} apply={value => {setFilters(value); setDialog("");}}/>}
     </main>
   );
 }

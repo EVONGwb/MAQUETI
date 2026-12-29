@@ -16,7 +16,7 @@ const fromDateTimeLocal = (value) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
-export default function UsersModule({ token }) {
+export default function UsersModule({ token, currentId }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -252,19 +252,20 @@ export default function UsersModule({ token }) {
           <div className="admin-form">
             <div className="admin-field">
               <div className="admin-label">Estado</div>
-              <select value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>
+              <select disabled={selected.id === currentId} value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>
                 <option value="active">active</option>
+                <option value="inactive">inactive</option>
                 <option value="blocked">blocked</option>
                 <option value="disabled">disabled</option>
               </select>
             </div>
 
             <label className="admin-check">
-              <input type="checkbox" checked={isAdminValue} onChange={(e) => setIsAdminValue(e.target.checked)} />
+              <input type="checkbox" disabled={selected.id === currentId} checked={isAdminValue} onChange={(e) => setIsAdminValue(e.target.checked)} />
               <span>Administrador</span>
             </label>
 
-            <button className="primary-btn" type="button" disabled={saving} onClick={saveAccount}>
+            <button className="primary-btn" type="button" disabled={saving || selected.id === currentId} onClick={saveAccount}>
               {saving ? "Guardando…" : "Guardar cuenta"}
             </button>
           </div>

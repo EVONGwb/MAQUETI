@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { fetchPublicStore, resolveImageSrc } from "../services/api";
 import MarketGrid from "../components/MarketGrid.jsx";
 import { ArrowLeft, ChevronRight, Pause, Play } from "lucide-react";
-import { priceLabel } from "../services/format";
+import { listingPrice } from "../services/catalog";
 
 export default function PublicStorePage({ favorites, toggleFavorite }) {
   const { slug } = useParams();
@@ -112,7 +112,7 @@ export default function PublicStorePage({ favorites, toggleFavorite }) {
                 <Link key={index} to={"/product/" + p.id} state={{from: "/shop/" + slug}}
                   tabIndex={index >= featuredProducts.length ? -1 : 0} aria-hidden={index >= featuredProducts.length}>
                   <img src={resolveImageSrc(p.imageUrl)} alt=""/>
-                  <span>{p.title}<strong>{priceLabel(p.price)}</strong></span><ChevronRight size={18}/>
+                  <span>{p.title}<strong>{listingPrice(p)}</strong></span><ChevronRight size={18}/>
                 </Link>
               ))}
             </div>

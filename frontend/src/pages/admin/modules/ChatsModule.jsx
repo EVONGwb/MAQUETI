@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { mergeMessages } from "../../../services/messages.js";
 import { adminFetchChatMessages, adminFetchChats, adminUpdateChat } from "../../../services/api.js";
 
 const fmtDate = (ms) => {
@@ -15,6 +16,8 @@ export default function ChatsModule({ token }) {
   const [chats, setChats] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [hasMore, setHasMore] = useState(false);
+  const request = useRef(0);
 
   const selected = useMemo(() => chats.find((c) => String(c.id) === String(selectedId)) || null, [chats, selectedId]);
 
@@ -35,15 +38,18 @@ export default function ChatsModule({ token }) {
     }
   };
 
-  const loadMessages = async (id) => {
+  const loadMessages = async (id, before) => {
     if (!token) return;
+    const version = ++request.current;
     setError("");
     try {
-      const data = await adminFetchChatMessages(id, token);
-      setMessages(Array.isArray(data?.messages) ? data.messages : []);
+      const data = await adminFetchChatMessages(id, token, before);
+      if (request.current !== version) return;
+      setMessages(current => before ? mergeMessages(current, data.messages) : data.messages);
+      setHasMore(data.hasMore);
     } catch (e) {
+      if (request.current !== version) return;
       setError(e?.message || "No se pudo cargar mensajes");
-      setMessages([]);
     }
   };
 
@@ -52,9 +58,11 @@ export default function ChatsModule({ token }) {
   }, []);
 
   useEffect(() => {
-    if (!selectedId) return;
-    loadMessages(selectedId);
-  }, [selectedId]);
+    setMessages([]);
+    setHasMore(false);
+    if (selectedId) loadMessages(selectedId);
+    return () => { ++request.current; };
+  }, [selectedId, token]);
 
   const setStatus = async (nextStatus) => {
     if (!selected) return;
@@ -154,6 +162,7 @@ export default function ChatsModule({ token }) {
               Recargar mensajes
             </button>
             <div style={{ display: "grid", gap: 8 }}>
+              {hasMore && <button className="secondary-btn" type="button" onClick={() => loadMessages(selected.id, messages[0])}>Mensajes anteriores</button>}
               {messages.map((m) => (
                 <div key={m.id} style={{ borderRadius: 14, padding: 10, border: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(15, 23, 42, 0.25)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12, color: "rgba(233, 238, 249, 0.75)" }}>

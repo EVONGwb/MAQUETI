@@ -1,4 +1,4 @@
-import { euroToFcfa } from "./format.js";
+import { EUR_TO_XAF, euroToFcfa, priceLabel } from "./format.js";
 
 export const categoryNames = ["Tecnología", "Moda", "Hogar", "Inmuebles", "Motor", "Gaming", "Deporte", "Niños", "Belleza", "Coleccionismo", "Mascotas", "Servicios", "Otros"];
 
@@ -11,7 +11,25 @@ export const propertyTypes = [
 
 export const isPropertyProduct = product => product?.category === "Inmuebles" && propertyTypes.some(type => type.label === product.subcategory);
 export const isMonthlyRent = product => product?.category === "Inmuebles" && product?.subcategory === "Viviendas en alquiler";
-export const getPropertyType = product => propertyTypes.find(type => type.label === product?.subcategory) || null;
+export const getPropertyType = product => product?.category === "Inmuebles"
+  ? propertyTypes.find(type => type.label === product.subcategory) || null : null;
+export const listingPrice = product => priceLabel(product.price) + (isMonthlyRent(product) ? " / mes" : "");
+
+export function validateListing({ title, price, category, subcategory, location, stock }) {
+  const cleanTitle = String(title || "").trim();
+  if (cleanTitle.length < 3 || cleanTitle.length > 70) throw new Error("El título debe tener entre 3 y 70 caracteres.");
+  const amount = Number(String(price).trim().replace(",", "."));
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount >= 1e10 * EUR_TO_XAF) {
+    throw new Error("Indica un precio válido en FCFA, sin decimales.");
+  }
+  if (category === "Inmuebles") {
+    if (!getPropertyType({ category, subcategory })) throw new Error("Selecciona el tipo de inmueble.");
+    if (!location?.trim()) throw new Error("Indica la ciudad del inmueble.");
+  } else if (stock !== "" && stock != null && (!/^\d+$/.test(stock) || Number(stock) > 2147483647)) {
+    throw new Error("El stock debe ser un número entero igual o mayor que cero.");
+  }
+  return amount;
+}
 
 export function normalize(value) {
   return String(value || "").trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");

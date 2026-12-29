@@ -5,3 +5,4 @@ storage/maqueti.db
 frontend/dist/ 
 .vercel
 .env*.local
+supabase/.temp/

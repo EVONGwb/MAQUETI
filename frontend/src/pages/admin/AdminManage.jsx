@@ -34,7 +34,7 @@ export default function AdminManage({ token, user, onLogout }) {
 
   return (
     <AdminShell active={module} user={user} onLogout={onLogout} title={titleMap[module]}>
-      {module === "users" ? <UsersModule token={token} /> : null}
+      {module === "users" ? <UsersModule token={token} currentId={user.id} /> : null}
       {module === "products" ? <ProductsModule token={token} /> : null}
       {module === "stores" ? <StoresModule token={token} /> : null}
       {module === "chats" ? <ChatsModule token={token} /> : null}

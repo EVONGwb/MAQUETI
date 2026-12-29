@@ -4,6 +4,45 @@ import { ArrowLeft, Image as ImageIcon, MessageCircle, Send, X } from "lucide-re
 import { getConversationById, getConversationMessages, getUserConversations, markConversationAsRead, resolveImageSrc, sendConversationMessage, subscribeToConversation } from "../services/api";
 import { priceLabel } from "../services/format";
 import { isMonthlyRent } from "../services/catalog";
+import { mergeMessages } from "../services/messages";
+
+function useConversationSync(id, token, load, onError) {
+  const refresh = useRef(null);
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    let fetching = false;
+    let pending = false;
+    const sync = async () => {
+      if (!active || document.hidden) return;
+      if (fetching) { pending = true; return; }
+      fetching = true;
+      do {
+        pending = false;
+        try {
+          const apply = await load();
+          if (active) apply();
+        } catch (error) {
+          if (active) onError(error);
+        }
+      } while (active && pending);
+      fetching = false;
+    };
+    refresh.current = sync;
+    const unsubscribe = subscribeToConversation(id, sync);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    void sync();
+    return () => {
+      active = false;
+      refresh.current = null;
+      unsubscribe();
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("online", sync);
+    };
+  }, [token, id]);
+  return () => refresh.current?.();
+}
 
 export function ChatListPage({ token, user }) {
   const [conversations, setConversations] = useState([]);
@@ -12,22 +51,20 @@ export function ChatListPage({ token, user }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  useEffect(() => {
-    const fetchConversations = async () => {
-      try {
-        const data = await getUserConversations(token);
-        setConversations(data.conversations || []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
+  const retry = useConversationSync(null, token, async () => {
+    const data = await getUserConversations(token);
+    return () => {
+      setConversations(data.conversations || []);
+      setError("");
+      setLoading(false);
     };
-    if (token) fetchConversations();
-  }, [token]);
+  }, () => {
+    setError("No se pudieron cargar los mensajes.");
+    setLoading(false);
+  });
 
   if (loading) return <div className="view-container">Cargando chats...</div>;
-  if (error) return <div className="view-container"><div className="error">{error}</div></div>;
+  if (error) return <div className="view-container"><div className="error" role="alert">{error}</div><button type="button" onClick={retry}>Reintentar</button></div>;
 
   return (
     <div className="view-container inbox">
@@ -54,7 +91,7 @@ export function ChatListPage({ token, user }) {
                 <div className="chat-row-details">
                   <h4 className="chat-row-title">{conv.productTitle}</h4>
                   <p className="chat-row-subtitle">Con: {otherName || "Usuario"}</p>
-                  <p className="chat-row-preview">{conv.lastMessage}</p>
+                  <p className="chat-row-preview">{conv.status === "open" ? conv.lastMessage : "Conversación cerrada"}</p>
                 </div>
               </button>
             );
@@ -67,9 +104,15 @@ export function ChatListPage({ token, user }) {
 
 export function ChatDetailPage({ token, user }) {
   const { id } = useParams();
+  return <Conversation key={user.id + ":" + id} token={token} user={user} id={id}/>;
+}
+
+function Conversation({ token, user, id }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [messages, setMessages] = useState([]);
+  const [hasOlder, setHasOlder] = useState(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [convData, setConvData] = useState(null);
   const [text, setText] = useState(location.state?.draft || "");
   const [notice, setNotice] = useState("");
@@ -80,38 +123,42 @@ export function ChatDetailPage({ token, user }) {
   const fileInputRef = useRef(null);
   const [previewImage, setPreviewImage] = useState(null);
 
-  const fetchChat = async () => {
-    try {
-      const [convJson, msgJson] = await Promise.all([getConversationById(id, token), getConversationMessages(id, token)]);
-      setConvData(convJson.conversation);
-      setMessages(msgJson.messages || []);
-      markConversationAsRead(id, token).catch(() => {});
-    } catch (error) {
-      setNotice(error.message);
-    } finally {
+  const [syncError, setSyncError] = useState("");
+  const retry = useConversationSync(id, token, async () => {
+    const [{ conversation }, { messages: latest, hasMore }] = await Promise.all([
+      getConversationById(id, token), getConversationMessages(id, token),
+    ]);
+    if (![conversation.buyerId, conversation.sellerId].includes(user.id)) throw new Error();
+    return () => {
+      setConvData(conversation);
+      setMessages(current => mergeMessages(current, latest));
+      setHasOlder(value => value ?? Boolean(hasMore));
       setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (token && id) fetchChat();
-  }, [token, id]);
-
-  useEffect(() => {
-    if (!token || !id) return;
-    return subscribeToConversation(id, async () => {
-      try {
-        const data = await getConversationMessages(id, token);
-        setMessages(data.messages || []);
-      } catch (error) {
-        console.error("No se pudieron actualizar los mensajes", error);
-      }
-    });
-  }, [token, id]);
+      setSyncError("");
+      markConversationAsRead(id, user.id, latest).catch(() => {});
+    };
+  }, () => {
+    setSyncError("No se pudo actualizar la conversación.");
+    setLoading(false);
+  });
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: "nearest" });
-  }, [messages]);
+  }, [messages.at(-1)?.id]);
+
+  const loadOlder = async () => {
+    if (loadingOlder || !messages.length) return;
+    setLoadingOlder(true);
+    try {
+      const page = await getConversationMessages(id, token, messages[0]);
+      setMessages(current => mergeMessages(current, page.messages));
+      setHasOlder(page.hasMore);
+      setSyncError("");
+      markConversationAsRead(id, user.id, page.messages).catch(() => {});
+    } catch {
+      setSyncError("No se pudieron cargar los mensajes anteriores.");
+    } finally { setLoadingOlder(false); }
+  };
 
   const handleImageSelect = (e) => {
     const files = Array.from(e.target.files);
@@ -133,27 +180,31 @@ export function ChatDetailPage({ token, user }) {
 
   const handleSend = async (e) => {
     e.preventDefault();
-    if (sending || (!text.trim() && images.length === 0)) return;
+    if (convData?.status !== "open" || sending || (!text.trim() && images.length === 0)) return;
 
     setNotice("");
     setSending(true);
     try {
       const data = await sendConversationMessage(id, token, { text, images });
       if (data?.message) {
-        setMessages((prev) => (prev.some((m) => String(m.id) === String(data.message.id)) ? prev : [...prev, data.message]));
+        setMessages(current => mergeMessages(current, [data.message]));
       }
       setText("");
       setImages([]);
-
     } catch (err) {
       setNotice(err.message);
+      retry();
     } finally {
       setSending(false);
     }
   };
 
   if (loading) return <div className="view-container">Cargando...</div>;
-  if (!convData) return <div role="alert" className="view-container">{notice || "Conversación no encontrada"}</div>;
+  if (!convData) return <div role="alert" className="view-container">
+    <p>{syncError || "Conversación no encontrada"}</p>
+    <button type="button" onClick={retry}>Reintentar</button>
+    <button type="button" onClick={() => navigate("/chats")}>Volver a mensajes</button>
+  </div>;
 
   const isBuyer = String(convData.buyerId) === String(user?.id);
   const otherName = isBuyer ? convData.sellerName : convData.buyerName;
@@ -204,12 +255,17 @@ export function ChatDetailPage({ token, user }) {
           </button>
         </div>
 
-        <div className="chat-messages">
+        {hasOlder && <button className="market-more" type="button" disabled={loadingOlder} onClick={loadOlder}>
+          {loadingOlder ? "Cargando…" : "Mensajes anteriores"}
+        </button>}
+        {syncError && <p className="chat-notice" role="alert">{syncError} <button type="button" onClick={retry}>Reintentar</button></p>}
+        <div className="chat-messages" role="log" aria-label="Mensajes">
           {messages.map((message) => {
             const mine = String(message.senderId) === String(user?.id);
             return (
               <div key={message.id} className={`chat-bubble-row ${mine ? "mine" : "other"}`}>
                 <div className={`chat-bubble ${mine ? "mine" : "other"}`}>
+                  {message.missingImage && <p>No se pudo cargar un adjunto.</p>}
                   {message.text ? <p>{message.text}</p> : null}
                   {Array.isArray(message.images) && message.images.length > 0 ? (
                     <div className="chat-images">
@@ -228,6 +284,7 @@ export function ChatDetailPage({ token, user }) {
         </div>
       </main>
 
+      {convData.status !== "open" ? <div className="chat-composer" role="status"><span style={{gridColumn: "1 / -1"}}>Esta conversación está cerrada.</span></div> :
       <form className="chat-composer" onSubmit={handleSend}>
         {notice && <span className="chat-notice" role="alert">{notice}</span>}
         {images.length > 0 && <div className="chat-files">{images.map((image, index) => (
@@ -250,7 +307,7 @@ export function ChatDetailPage({ token, user }) {
         <button className="chat-send-btn" aria-label="Enviar mensaje" disabled={sending || (!text.trim() && images.length === 0)} type="submit">
           <Send size={18} />
         </button>
-      </form>
+      </form>}
 
       {previewImage ? (
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.9)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setPreviewImage(null)}>

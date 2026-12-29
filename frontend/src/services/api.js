@@ -14,6 +14,9 @@ const fail = (error, fallback = "No se pudo completar la operación") => {
     err.code = "STORE_SUBSCRIPTION_LOCKED";
     err.status = 403;
   }
+  if (err.message.includes("conversation_not_open")) err.message = "Esta conversación ya no admite mensajes.";
+  if (err.message.includes("admin_self_lockout")) err.message = "No puedes desactivar tu propia cuenta de administrador.";
+  if (err.message.includes("product_limit_reached")) err.message = "Has alcanzado el límite de anuncios activos.";
   throw err;
 };
 const mapProfile = (row) => row ? ({
@@ -63,11 +66,14 @@ const mapMessage = async (row) => {
   const images = await Promise.all((row.images || []).map(async (src) => {
     if (!String(src).startsWith("storage://")) return src;
     const [bucket, ...parts] = String(src).replace("storage://", "").split("/");
-    const { data } = await client.storage.from(bucket).createSignedUrl(parts.join("/"), 60 * 60 * 24 * 30);
-    return data?.signedUrl || "";
+    if (bucket !== "chat-media" || parts[0] !== String(row.conversation_id)) return "";
+    try {
+      const { data } = await client.storage.from(bucket).createSignedUrl(parts.join("/"), 3600);
+      return data?.signedUrl || "";
+    } catch { return ""; }
   }));
   return { id: row.id, conversationId: row.conversation_id, senderId: row.sender_id, text: row.text || "",
-    images: images.filter(Boolean), readBy: row.read_by || [], createdAt: row.created_at, updatedAt: row.updated_at };
+    images: images.filter(Boolean), missingImage: images.includes(""), readBy: row.read_by || [], createdAt: row.created_at, updatedAt: row.updated_at };
 };
 
 export const getApiUrl = () => import.meta.env.VITE_LEGACY_MEDIA_URL || "";
@@ -135,11 +141,6 @@ export const fetchPublicProfileById = async (id) => {
   const { data, error } = await requireSupabase().from("public_profiles").select("id,name,avatar_url").eq("id", Number(id)).maybeSingle();
   fail(error, "No se pudo cargar el vendedor");
   return { user: data ? { id: data.id, name: data.name, avatarUrl: data.avatar_url } : null };
-};
-export const fetchMyProfile = async () => {
-  const user = await getCurrentProfile();
-  if (!user) throw new Error("No se encontró el perfil asociado a esta cuenta");
-  return { user };
 };
 export const updateMyProfile = async (_token, payload) => {
   const id = await currentProfileId();
@@ -212,18 +213,19 @@ const productPatch = (payload) => {
   const keys = { title: "title", price: "price", description: "description", condition: "condition", category: "category", subcategory: "subcategory", location: "location", imageUrl: "image_url", imageUrls: "image_urls", stock: "stock", sku: "sku", status: "status" };
   const row = {};
   for (const [source, target] of Object.entries(keys)) if (payload?.[source] !== undefined) row[target] = payload[source];
+  if (row.image_urls === null) row.image_urls = [];
   return row;
 };
 export const createProduct = async (payload) => {
   const id = await currentProfileId();
   const { data, error } = await requireSupabase().from("products").insert({ ...productPatch(payload), user_id: id, created_at: now(), status: payload?.status || "published" }).select("*").single();
   fail(error, "Error creando producto");
-  return { product: (await productsWithSellers([data]))[0], message: "Producto creado correctamente" };
+  return { product: mapProduct(data), message: "Producto creado correctamente" };
 };
 export const updateProduct = async (id, _token, payload) => {
   const { data, error } = await requireSupabase().from("products").update(productPatch(payload)).eq("id", Number(id)).select("*").single();
   fail(error, "Error actualizando producto");
-  return { product: (await productsWithSellers([data]))[0] };
+  return { product: mapProduct(data) };
 };
 export const deleteProduct = async (id) => {
   const { error } = await requireSupabase().from("products").delete().eq("id", Number(id));
@@ -266,10 +268,14 @@ export const getConversationById = async (id) => {
   fail(error, "Error cargando conversación");
   return { conversation: (await enrichConversations([data]))[0] };
 };
-export const getConversationMessages = async (id) => {
-  const { data, error } = await requireSupabase().from("messages").select("*").eq("conversation_id", Number(id)).order("created_at", { ascending: true });
+export const getConversationMessages = async (id, _token, before) => {
+  const limit = 50;
+  let query = requireSupabase().from("messages").select("*").eq("conversation_id", Number(id))
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1);
+  if (before) query = query.or(`created_at.lt.${Number(before.createdAt)},and(created_at.eq.${Number(before.createdAt)},id.lt.${Number(before.id)})`);
+  const { data, error } = await query;
   fail(error, "Error cargando mensajes");
-  return { messages: await Promise.all((data || []).map(mapMessage)) };
+  return { hasMore: data.length > limit, messages: await Promise.all(data.slice(0, limit).reverse().map(mapMessage)) };
 };
 export const sendConversationMessage = async (conversationId, _token, { text, images = [] } = {}) => {
   const client = requireSupabase();
@@ -292,24 +298,27 @@ export const sendConversationMessage = async (conversationId, _token, { text, im
   const stamp = now();
   const { data, error } = await client.from("messages").insert({ conversation_id: Number(conversationId), sender_id: senderId, text: cleanText, images: imageUrls, read_by: [senderId], created_at: stamp, updated_at: stamp }).select("*").single();
   fail(error, "Error enviando mensaje");
-  const { error: conversationError } = await client.from("conversations").update({ last_message: cleanText || "Imagen adjunta", last_message_at: stamp, updated_at: stamp }).eq("id", Number(conversationId));
-  fail(conversationError, "El mensaje se envió, pero no se pudo actualizar la conversación");
   return { message: await mapMessage(data) };
 };
-export const markConversationAsRead = async (id) => {
-  const client = requireSupabase();
-  const profileId = await currentProfileId();
-  const { data, error } = await client.from("messages").select("id,read_by").eq("conversation_id", Number(id));
+export const markConversationAsRead = async (id, profileId, messages) => {
+  const unread = messages.filter(message => !message.readBy?.includes(profileId)).map(message => message.id);
+  if (!unread.length) return;
+  // The database appends only the authenticated reader, retaining previous receipts.
+  const { error } = await requireSupabase().from("messages").update({ read_by: [profileId] })
+    .eq("conversation_id", Number(id)).in("id", unread);
   fail(error, "Error marcando como leído");
-  for (const message of (data || []).filter((row) => !(row.read_by || []).includes(profileId))) {
-    const { error: updateError } = await client.from("messages").update({ read_by: [...(message.read_by || []), profileId] }).eq("id", message.id);
-    fail(updateError, "Error marcando como leído");
-  }
-  return { success: true };
 };
 export const subscribeToConversation = (id, onChange) => {
   const client = requireSupabase();
-  const channel = client.channel(`conversation-${id}`).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${Number(id)}` }, onChange).subscribe();
+  const channel = client.channel(`conversation-${id || "inbox"}`);
+  if (id) channel.on("postgres_changes", {
+    event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${Number(id)}`
+  }, onChange);
+  channel.on("postgres_changes", {
+    event: "*", schema: "public", table: "conversations", ...(id ? { filter: `id=eq.${Number(id)}` } : {})
+  }, ({ old, new: row }) => {
+    if (!id || old.status !== row.status) onChange();
+  }).subscribe(status => { if (status === "SUBSCRIBED") onChange(); });
   return () => { client.removeChannel(channel); };
 };
 
@@ -392,7 +401,7 @@ export const adminFetchChats = async (_token, options = {}) => {
   fail(error, "Error cargando conversaciones");
   return { chats: await enrichConversations(data || []), total: count || 0, page: pg.page, limit: pg.limit };
 };
-export const adminFetchChatMessages = async (id) => getConversationMessages(id);
+export const adminFetchChatMessages = getConversationMessages;
 export const adminUpdateChat = async (id, _token, payload) => {
   const { data, error } = await requireSupabase().from("conversations").update({ status: payload.status, updated_at: now() }).eq("id", Number(id)).select("*").single();
   fail(error, "Error actualizando chat");

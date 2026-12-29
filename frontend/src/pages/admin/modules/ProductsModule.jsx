@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { adminDeleteProduct, adminFetchProducts, adminUpdateProduct } from "../../../services/api.js";
-import { euroToFcfa, fcfaToEuro, priceLabel } from "../../../services/format.js";
+import { listingPrice } from "../../../services/catalog";
+import { euroToFcfa, fcfaToEuro } from "../../../services/format.js";
 
 export default function ProductsModule({ token }) {
   const [loading, setLoading] = useState(false);
@@ -146,7 +147,7 @@ export default function ProductsModule({ token }) {
                 <tr key={p.id} className={String(selectedId) === String(p.id) ? "active" : ""} onClick={() => setSelectedId(p.id)}>
                   <td>{p.id}</td>
                   <td>{p.title || "—"}</td>
-                  <td>{priceLabel(p.price)}</td>
+                  <td>{listingPrice(p)}</td>
                   <td>{p.status || "published"}</td>
                 </tr>
               ))}

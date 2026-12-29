@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetchMyPromotions, fetchPromotionConfig, requestProductPromotion } from "../services/api";
-import { euroPriceLabel, priceLabel } from "../services/format";
+import { listingPrice } from "../services/catalog";
+import { euroPriceLabel } from "../services/format";
 
 const hoursLabel = (h) => {
   const n = Number(h);
@@ -111,7 +112,7 @@ export default function PromoteProductPage({ token, myProducts }) {
           <select value={productId} onChange={(e) => setProductId(e.target.value)} style={{ height: 48, borderRadius: 16, padding: "0 14px" }}>
             {products.map((p) => (
               <option key={p.id} value={String(p.id)}>
-                {`${p.title} · ${priceLabel(p.price)}`}
+                {`${p.title} · ${listingPrice(p)}`}
               </option>
             ))}
           </select>
