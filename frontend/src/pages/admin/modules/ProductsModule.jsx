@@ -1,3 +1,4 @@
+import {useList,Pager,Back,Status} from "../AdminList";
 import React, { useEffect, useMemo, useState } from "react";
 import { adminDeleteProduct, adminFetchProducts, adminUpdateProduct } from "../../../services/api.js";
 import { listingPrice } from "../../../services/catalog";
@@ -27,7 +28,9 @@ export default function ProductsModule({ token }) {
     description: "",
   });
 
-  const load = async () => {
+  const list=useList([token,q,statusFilter],load,selectedId);
+  async function load(next=1){
+    const request=list.start(next);
     if (!token) {
       setError("Token requerido");
       return;
@@ -35,18 +38,19 @@ export default function ProductsModule({ token }) {
     setLoading(true);
     setError("");
     try {
-      const data = await adminFetchProducts(token, { q: q || undefined, status: statusFilter || undefined });
+      const data = await adminFetchProducts(token, {...request.options, q: q || undefined, status: statusFilter || undefined });
+      if(!request.receive(data))return;
+      setSelectedId(null);
       setProducts(Array.isArray(data?.products) ? data.products : []);
     } catch (e) {
+      if(!request.current())return;
       setError(e?.message || "No se pudo cargar productos");
     } finally {
-      setLoading(false);
+      if(request.current())setLoading(false);
     }
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+
 
   useEffect(() => {
     if (!selected) return;
@@ -109,21 +113,21 @@ export default function ProductsModule({ token }) {
   };
 
   return (
-    <div className="admin-split">
+    <div className="admin-split" data-detail={!!selectedId}>
       <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Productos</div>
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar (título/categoría/SKU)" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar (título o descripción)" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
-              <option value="">status: todos</option>
-              <option value="published">published</option>
-              <option value="draft">draft</option>
-              <option value="hidden">hidden</option>
-              <option value="sold_out">sold_out</option>
-              <option value="archived">archived</option>
+              <option value="">Todos los estados</option>
+              <option value="published">Publicado</option>
+              <option value="draft">Borrador</option>
+              <option value="hidden">Oculto</option>
+              <option value="sold_out">Agotado</option>
+              <option value="archived">Archivado</option>
             </select>
-            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={load}>
+            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={()=>load(list.page)}>
               Recargar
             </button>
           </div>
@@ -139,16 +143,16 @@ export default function ProductsModule({ token }) {
                 <th>ID</th>
                 <th>Título</th>
                 <th>Precio</th>
-                <th>Status</th>
+                <th>Estado</th>
               </tr>
             </thead>
             <tbody>
               {products.map((p) => (
-                <tr key={p.id} className={String(selectedId) === String(p.id) ? "active" : ""} onClick={() => setSelectedId(p.id)}>
-                  <td>{p.id}</td>
-                  <td>{p.title || "—"}</td>
-                  <td>{listingPrice(p)}</td>
-                  <td>{p.status || "published"}</td>
+                <tr tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} key={p.id} className={String(selectedId) === String(p.id) ? "active" : ""} onClick={() => setSelectedId(p.id)}>
+                  <td data-label="ID">{p.id}</td>
+                  <td data-label="Título">{p.title || "—"}</td>
+                  <td data-label="Precio">{listingPrice(p)}</td>
+                  <td data-label="Status"><Status value={p.status || "published"}/></td>
                 </tr>
               ))}
               {!loading && products.length === 0 ? (
@@ -161,9 +165,11 @@ export default function ProductsModule({ token }) {
             </tbody>
           </table>
         </div>
+        <Pager list={list} busy={loading||saving}/>
       </section>
+      <section className="admin-panel" ref={list.panel} tabIndex={-1}>
+        {selectedId && <Back error={error} close={()=>setSelectedId(null)}/>}
 
-      <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Edición</div>
         </div>
@@ -178,13 +184,13 @@ export default function ProductsModule({ token }) {
               <input value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
             </div>
             <div className="admin-field">
-              <div className="admin-label">Status</div>
+              <div className="admin-label">Estado</div>
               <select value={draft.status} onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value }))}>
-                <option value="published">published</option>
-                <option value="draft">draft</option>
-                <option value="hidden">hidden</option>
-                <option value="sold_out">sold_out</option>
-                <option value="archived">archived</option>
+                <option value="published">Publicado</option>
+                <option value="draft">Borrador</option>
+                <option value="hidden">Oculto</option>
+                <option value="sold_out">Agotado</option>
+                <option value="archived">Archivado</option>
               </select>
             </div>
             <div className="admin-field">

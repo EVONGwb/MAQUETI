@@ -1,3 +1,4 @@
+import {useList,Pager,Back,Status} from "../AdminList";
 import React, { useEffect, useMemo, useState } from "react";
 import { adminFetchUsers, adminUpdateUser, adminUpdateUserStoreAccess } from "../../../services/api.js";
 
@@ -36,7 +37,9 @@ export default function UsersModule({ token, currentId }) {
 
   const selected = useMemo(() => users.find((u) => String(u.id) === String(selectedId)) || null, [users, selectedId]);
 
-  const load = async () => {
+  const list=useList([token,q,userStatus,isAdminFilter],load,selectedId);
+  async function load(next=1){
+    const request=list.start(next);
     if (!token) {
       setError("Token requerido");
       return;
@@ -44,22 +47,23 @@ export default function UsersModule({ token, currentId }) {
     setLoading(true);
     setError("");
     try {
-      const data = await adminFetchUsers(token, {
+      const data = await adminFetchUsers(token, {...request.options,
         q: q || undefined,
         status: userStatus || undefined,
         isAdmin: isAdminFilter === "" ? undefined : isAdminFilter === "true",
       });
+      if(!request.receive(data))return;
+      setSelectedId(null);
       setUsers(Array.isArray(data?.users) ? data.users : []);
     } catch (e) {
+      if(!request.current())return;
       setError(e?.message || "No se pudo cargar usuarios");
     } finally {
-      setLoading(false);
+      if(request.current())setLoading(false);
     }
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+
 
   useEffect(() => {
     if (!detail || !selected || String(detail.id) !== String(selected.id)) {
@@ -141,24 +145,24 @@ export default function UsersModule({ token, currentId }) {
   };
 
   return (
-    <div className="admin-split">
+    <div className="admin-split" data-detail={!!selectedId}>
       <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Usuarios</div>
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar (email/nombre)" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
             <select value={userStatus} onChange={(e) => setUserStatus(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
-              <option value="">status: todos</option>
-              <option value="active">active</option>
-              <option value="blocked">blocked</option>
-              <option value="disabled">disabled</option>
+              <option value="">Todos los estados</option>
+              <option value="active">Activo</option>
+              <option value="blocked">Bloqueado</option>
+              <option value="disabled">Desactivado</option>
             </select>
             <select value={isAdminFilter} onChange={(e) => setIsAdminFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
-              <option value="">admin: todos</option>
-              <option value="true">true</option>
-              <option value="false">false</option>
+              <option value="">Todos los roles</option>
+              <option value="true">Administradores</option>
+              <option value="false">Usuarios</option>
             </select>
-            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={load}>
+            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={()=>load(list.page)}>
               Recargar
             </button>
           </div>
@@ -178,10 +182,10 @@ export default function UsersModule({ token, currentId }) {
             </thead>
             <tbody>
               {users.map((u) => (
-                <tr key={u.id} className={String(selectedId) === String(u.id) ? "active" : ""} onClick={() => pickUser(u)}>
-                  <td>{u.id}</td>
-                  <td>{u.name || "—"}</td>
-                  <td>{u.email || "—"}</td>
+                <tr tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} key={u.id} className={String(selectedId) === String(u.id) ? "active" : ""} onClick={() => pickUser(u)}>
+                  <td data-label="ID">{u.id}</td>
+                  <td data-label="Nombre">{u.name || "—"}</td>
+                  <td data-label="Email">{u.email || "—"}</td>
                 </tr>
               ))}
               {!loading && users.length === 0 ? (
@@ -194,9 +198,11 @@ export default function UsersModule({ token, currentId }) {
             </tbody>
           </table>
         </div>
+        <Pager list={list} busy={loading||saving}/>
       </section>
+      <section className="admin-panel" ref={list.panel} tabIndex={-1}>
+        {selectedId && <Back error={error} close={()=>setSelectedId(null)}/>}
 
-      <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Acceso Tienda</div>
         </div>
@@ -219,8 +225,8 @@ export default function UsersModule({ token, currentId }) {
               <div className="admin-label">Estado suscripción</div>
               <select value={storeSubscriptionStatus} onChange={(e) => setStoreSubscriptionStatus(e.target.value)}>
                 <option value="none">none</option>
-                <option value="active">active</option>
-                <option value="canceled">canceled</option>
+                <option value="active">Activo</option>
+                <option value="canceled">Cancelado</option>
               </select>
             </div>
 
@@ -253,10 +259,10 @@ export default function UsersModule({ token, currentId }) {
             <div className="admin-field">
               <div className="admin-label">Estado</div>
               <select disabled={selected.id === currentId} value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>
-                <option value="active">active</option>
+                <option value="active">Activo</option>
                 <option value="inactive">inactive</option>
-                <option value="blocked">blocked</option>
-                <option value="disabled">disabled</option>
+                <option value="blocked">Bloqueado</option>
+                <option value="disabled">Desactivado</option>
               </select>
             </div>
 

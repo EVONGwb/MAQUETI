@@ -547,3 +547,15 @@ export const adminPatchPromotionConfig = async (_token, payload) => {
   fail(error, "Error guardando configuración de promociones");
   return { success: true };
 };
+
+export async function adminCounts(){
+  const tables={users:"profiles",products:"products",stores:"stores",chats:"conversations",ads:"ad_campaigns",promotions:"product_promotions",pending:"product_promotions"};
+  const entries=await Promise.all(Object.entries(tables).map(async ([id,table])=>{
+    let query=requireSupabase().from(table).select("id",{count:"exact",head:true});
+    if(id==="pending")query=query.eq("status","pending_review");
+    const {count,error}=await query;
+    fail(error,"No se pudo actualizar el resumen");
+    return [id,count];
+  }));
+  return Object.fromEntries(entries);
+}

@@ -1,65 +1,37 @@
-import React from "react";
-import { useNavigate } from "react-router-dom";
+import React,{useRef} from "react";
+import {Link} from "react-router-dom";
+import {LayoutDashboard, Users, Package, Store, MessagesSquare, Megaphone, Sparkles, Settings2, LogOut, ArrowUpRight, Menu, X} from "lucide-react";
+import {adminModules} from "./adminModules";
+import "../../../styles/admin.css";
 
-export default function AdminShell({ active, user, onLogout, title, subtitle, children }) {
-  const navigate = useNavigate();
+export const icons={home:LayoutDashboard,users:Users,products:Package,stores:Store,chats:MessagesSquare,ads:Megaphone,promotions:Sparkles,settings:Settings2};
 
-  return (
-    <div className="admin-shell">
-      <aside className="admin-sidebar">
-        <div className="admin-brand" onClick={() => navigate("/admin")} role="button" tabIndex={0}>
-          <img className="admin-badge" src="/pwa-192.png" alt="" width="44" height="44" />
-          <div>
-            <div className="admin-brand-title">MAQUETI</div>
-            <div className="admin-brand-subtitle">Panel Admin</div>
-          </div>
-        </div>
-        <nav className="admin-nav">
-          <button className={`admin-nav-item ${active === "home" ? "active" : ""}`} type="button" onClick={() => navigate("/admin")}>
-            Inicio
-          </button>
-          <button className={`admin-nav-item ${active === "users" ? "active" : ""}`} type="button" onClick={() => navigate("/admin/manage/users")}>
-            Usuarios
-          </button>
-          <button className={`admin-nav-item ${active === "products" ? "active" : ""}`} type="button" onClick={() => navigate("/admin/manage/products")}>
-            Productos
-          </button>
-          <button className={`admin-nav-item ${active === "stores" ? "active" : ""}`} type="button" onClick={() => navigate("/admin/manage/stores")}>
-            Tiendas
-          </button>
-          <button className={`admin-nav-item ${active === "chats" ? "active" : ""}`} type="button" onClick={() => navigate("/admin/manage/chats")}>
-            Chats
-          </button>
-          <button className={`admin-nav-item ${active === "ads" ? "active" : ""}`} type="button" onClick={() => navigate("/admin/manage/ads")}>
-            Publicidad
-          </button>
-          <button className={`admin-nav-item ${active === "promotions" ? "active" : ""}`} type="button" onClick={() => navigate("/admin/manage/promotions")}>
-            Promociones
-          </button>
-          <button className={`admin-nav-item ${active === "settings" ? "active" : ""}`} type="button" onClick={() => navigate("/admin/settings-audit")}>
-            Configuración y Auditoría
-          </button>
-        </nav>
-      </aside>
-
-      <main className="admin-main">
-        <header className="admin-topbar">
-          <div>
-            <div className="admin-page-title">{title}</div>
-            <div className="admin-page-subtitle">{subtitle || user?.email || ""}</div>
-          </div>
-          <div className="admin-topbar-actions">
-            <button className="secondary-btn" type="button" onClick={() => navigate("/")}>
-              Volver a la app
-            </button>
-            <button className="logout-btn" type="button" onClick={onLogout}>
-              Cerrar sesión
-            </button>
-          </div>
-        </header>
-
-        <div className="admin-content">{children}</div>
-      </main>
-    </div>
-  );
+export default function AdminShell({active,user,onLogout,title,children}){
+  const menu=useRef();
+  const navigation=<>
+    <Link className="admin-brand" to="/admin"><img src="/pwa-192.png" width="40" height="40" alt=""/>MAQUETI</Link>
+    <nav aria-label="Administración">
+      {[{id:"home",label:"Resumen"},...adminModules,{id:"settings",label:"Ajustes y auditoría"}].map(({id,label})=>{
+        const Icon=icons[id];
+        return <Link key={id} onClick={()=>menu.current?.close()} aria-current={active===id?"page":undefined}
+          to={id==="home"?"/admin":id==="settings"?"/admin/settings-audit":"/admin/manage/"+id}><Icon size={20}/>{label}</Link>;
+      })}
+    </nav>
+    <Link to="/"><ArrowUpRight size={20}/>Volver a MAQUETI</Link>
+    <button onClick={onLogout}><LogOut size={20}/>Cerrar sesión</button>
+  </>;
+  return <div className="admin-shell studio">
+    <aside className="deskNav">{navigation}</aside>
+    <dialog ref={menu} aria-label="Menú de administración" className="mobileNav">
+      <button aria-label="Cerrar menú" onClick={()=>menu.current.close()}><X/></button>{navigation}
+    </dialog>
+    <main className="admin-main">
+      <header className="studio-head">
+        <button className="menuOpen" aria-label="Abrir menú" onClick={()=>menu.current.showModal()}><Menu/></button>
+        <div><small>Administración</small><h1>{title.replace("Gestión: ","")}</h1></div>
+        <Link to="/" title="Volver a MAQUETI"><img src="/pwa-192.png" width="42" height="42" alt="MAQUETI"/></Link>
+      </header>
+      <div className="admin-content">{children}</div>
+    </main>
+  </div>;
 }

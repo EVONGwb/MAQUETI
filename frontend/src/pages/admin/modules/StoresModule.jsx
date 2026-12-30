@@ -1,3 +1,4 @@
+import {useList,Pager,Back,Status} from "../AdminList";
 import React, { useEffect, useMemo, useState } from "react";
 import { adminFetchStores, adminUpdateStore } from "../../../services/api.js";
 
@@ -24,7 +25,9 @@ export default function StoresModule({ token }) {
     themeBackground: "",
   });
 
-  const load = async () => {
+  const list=useList([token,q,statusFilter],load,selectedId);
+  async function load(next=1){
+    const request=list.start(next);
     if (!token) {
       setError("Token requerido");
       return;
@@ -32,18 +35,19 @@ export default function StoresModule({ token }) {
     setLoading(true);
     setError("");
     try {
-      const data = await adminFetchStores(token, { q: q || undefined, status: statusFilter || undefined });
+      const data = await adminFetchStores(token, {...request.options, q: q || undefined, status: statusFilter || undefined });
+      if(!request.receive(data))return;
+      setSelectedId(null);
       setStores(Array.isArray(data?.stores) ? data.stores : []);
     } catch (e) {
+      if(!request.current())return;
       setError(e?.message || "No se pudo cargar tiendas");
     } finally {
-      setLoading(false);
+      if(request.current())setLoading(false);
     }
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+
 
   useEffect(() => {
     if (!selected) return;
@@ -86,19 +90,19 @@ export default function StoresModule({ token }) {
   };
 
   return (
-    <div className="admin-split">
+    <div className="admin-split" data-detail={!!selectedId}>
       <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Tiendas</div>
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar (nombre/slug)" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
-              <option value="">status: todos</option>
-              <option value="active">active</option>
-              <option value="paused">paused</option>
-              <option value="blocked">blocked</option>
+              <option value="">Todos los estados</option>
+              <option value="active">Activo</option>
+              <option value="paused">En pausa</option>
+              <option value="blocked">Bloqueado</option>
             </select>
-            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={load}>
+            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={()=>load(list.page)}>
               Recargar
             </button>
           </div>
@@ -113,17 +117,17 @@ export default function StoresModule({ token }) {
               <tr>
                 <th>ID</th>
                 <th>Nombre</th>
-                <th>Slug</th>
-                <th>Status</th>
+                <th>Identificador web</th>
+                <th>Estado</th>
               </tr>
             </thead>
             <tbody>
               {stores.map((s) => (
-                <tr key={s.id} className={String(selectedId) === String(s.id) ? "active" : ""} onClick={() => setSelectedId(s.id)}>
-                  <td>{s.id}</td>
-                  <td>{s.name || "—"}</td>
-                  <td>{s.slug || "—"}</td>
-                  <td>{s.status || "active"}</td>
+                <tr tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} key={s.id} className={String(selectedId) === String(s.id) ? "active" : ""} onClick={() => setSelectedId(s.id)}>
+                  <td data-label="ID">{s.id}</td>
+                  <td data-label="Nombre">{s.name || "—"}</td>
+                  <td data-label="Slug">{s.slug || "—"}</td>
+                  <td data-label="Status"><Status value={s.status || "active"}/></td>
                 </tr>
               ))}
               {!loading && stores.length === 0 ? (
@@ -136,9 +140,11 @@ export default function StoresModule({ token }) {
             </tbody>
           </table>
         </div>
+        <Pager list={list} busy={loading||saving}/>
       </section>
+      <section className="admin-panel" ref={list.panel} tabIndex={-1}>
+        {selectedId && <Back error={error} close={()=>setSelectedId(null)}/>}
 
-      <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Edición</div>
         </div>
@@ -157,11 +163,11 @@ export default function StoresModule({ token }) {
               <input value={draft.slug} disabled />
             </div>
             <div className="admin-field">
-              <div className="admin-label">Status</div>
+              <div className="admin-label">Estado</div>
               <select value={draft.status} onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value }))}>
-                <option value="active">active</option>
-                <option value="paused">paused</option>
-                <option value="blocked">blocked</option>
+                <option value="active">Activo</option>
+                <option value="paused">En pausa</option>
+                <option value="blocked">Bloqueado</option>
               </select>
             </div>
             <div className="admin-field">
@@ -178,15 +184,15 @@ export default function StoresModule({ token }) {
               <input value={draft.bannerUrl} onChange={(e) => setDraft((d) => ({ ...d, bannerUrl: e.target.value }))} />
             </div>
             <div className="admin-field">
-              <div className="admin-label">Theme primary</div>
+              <div className="admin-label">Color principal</div>
               <input value={draft.themePrimary} onChange={(e) => setDraft((d) => ({ ...d, themePrimary: e.target.value }))} />
             </div>
             <div className="admin-field">
-              <div className="admin-label">Theme accent</div>
+              <div className="admin-label">Color secundario</div>
               <input value={draft.themeAccent} onChange={(e) => setDraft((d) => ({ ...d, themeAccent: e.target.value }))} />
             </div>
             <div className="admin-field">
-              <div className="admin-label">Theme background</div>
+              <div className="admin-label">Color de fondo</div>
               <input value={draft.themeBackground} onChange={(e) => setDraft((d) => ({ ...d, themeBackground: e.target.value }))} />
             </div>
             <button className="primary-btn" type="button" disabled={saving} onClick={save}>

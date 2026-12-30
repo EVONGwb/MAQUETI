@@ -15,7 +15,7 @@ const safeJsonParse = (text) => {
 };
 
 export default function AdminSettingsAudit({ token, user, onLogout }) {
-  const [tab, setTab] = useState("settings");
+  const [tab, setTab] = useState(new URLSearchParams(location.search).get("tab")==="audit"?"audit":"settings");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -111,10 +111,10 @@ export default function AdminSettingsAudit({ token, user, onLogout }) {
   };
 
   return (
-    <AdminShell active="settings" user={user} onLogout={onLogout} title="Configuración y Auditoría">
+    <AdminShell active="settings" user={user} onLogout={onLogout} title="Ajustes y auditoría">
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12 }}>
         <button className={`admin-nav-item ${tab === "settings" ? "active" : ""}`} type="button" onClick={() => setTab("settings")}>
-          Flags / Opciones
+          Configuración
         </button>
         <button className={`admin-nav-item ${tab === "audit" ? "active" : ""}`} type="button" onClick={() => setTab("audit")}>
           Auditoría
@@ -128,7 +128,7 @@ export default function AdminSettingsAudit({ token, user, onLogout }) {
         <div className="admin-split">
           <section className="admin-panel">
             <div className="admin-panel-head">
-              <div className="admin-panel-title">Settings</div>
+              <div className="admin-panel-title">Configuración</div>
               <button className="secondary-btn" type="button" onClick={loadSettings} disabled={!token || loading}>
                 Recargar
               </button>
@@ -137,8 +137,8 @@ export default function AdminSettingsAudit({ token, user, onLogout }) {
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th>Key</th>
-                    <th>Updated</th>
+                    <th>Clave</th>
+                    <th>Actualización</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -174,15 +174,15 @@ export default function AdminSettingsAudit({ token, user, onLogout }) {
               <div className="admin-panel-title">Editar</div>
             </div>
             {!editKey ? (
-              <div className="admin-muted">Selecciona un key.</div>
+              <div className="admin-muted">Selecciona una clave.</div>
             ) : (
               <div className="admin-form">
                 <div className="admin-field">
-                  <div className="admin-label">Key</div>
+                  <div className="admin-label">Clave</div>
                   <input value={editKey} disabled />
                 </div>
                 <div className="admin-field">
-                  <div className="admin-label">Value (JSON)</div>
+                  <div className="admin-label">Valor (JSON)</div>
                   <textarea value={editValue} onChange={(e) => setEditValue(e.target.value)} style={{ minHeight: 220 }} />
                 </div>
                 <button className="primary-btn" type="button" disabled={saving} onClick={saveOne}>
@@ -204,9 +204,9 @@ export default function AdminSettingsAudit({ token, user, onLogout }) {
           </div>
 
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-            <input value={auditFilters.actorUserId} onChange={(e) => setAuditFilters((f) => ({ ...f, actorUserId: e.target.value }))} placeholder="actorUserId" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
-            <input value={auditFilters.action} onChange={(e) => setAuditFilters((f) => ({ ...f, action: e.target.value }))} placeholder="action" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
-            <input value={auditFilters.entityType} onChange={(e) => setAuditFilters((f) => ({ ...f, entityType: e.target.value }))} placeholder="entityType" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
+            <input value={auditFilters.actorUserId} onChange={(e) => setAuditFilters((f) => ({ ...f, actorUserId: e.target.value }))} aria-label="ID del usuario" inputMode="numeric" placeholder="ID del usuario" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
+            <input value={auditFilters.action} onChange={(e) => setAuditFilters((f) => ({ ...f, action: e.target.value }))} aria-label="Acción" placeholder="Acción" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
+            <input value={auditFilters.entityType} onChange={(e) => setAuditFilters((f) => ({ ...f, entityType: e.target.value }))} aria-label="Tipo de registro" placeholder="Tipo de registro" style={{ height: 44, borderRadius: 12, padding: "0 12px" }} />
             <button className="primary-btn" type="button" onClick={loadAudit} disabled={!token || loading}>
               Buscar
             </button>
@@ -227,10 +227,10 @@ export default function AdminSettingsAudit({ token, user, onLogout }) {
                 {audit.map((e) => (
                   <tr key={e.id}>
                     <td>{fmtDate(e.createdAt)}</td>
-                    <td>{e.actorUserId}</td>
+                    <td>Usuario: {e.actorUserId || "Sistema"}</td>
                     <td>{e.action}</td>
                     <td>{e.entityType}</td>
-                    <td>{e.entityId || "—"}</td>
+                    <td>ID: {e.entityId || "—"}</td>
                   </tr>
                 ))}
                 {!loading && audit.length === 0 ? (

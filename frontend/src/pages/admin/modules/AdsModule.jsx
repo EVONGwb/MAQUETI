@@ -1,3 +1,4 @@
+import {useList,Pager,Back,Status} from "../AdminList";
 import React, { useEffect, useMemo, useState } from "react";
 import { adminCreateAd, adminDeleteAd, adminFetchAds, adminUpdateAd } from "../../../services/api.js";
 
@@ -17,15 +18,18 @@ export default function AdsModule({ token }) {
 
   const selected = useMemo(() => ads.find((a) => String(a.id) === String(selectedId)) || null, [ads, selectedId]);
 
-  const [draft, setDraft] = useState({
+  const emptyDraft = {
     name: "",
     status: "draft",
     placement: "home",
     targetingJson: "",
     creativeJson: "",
-  });
+  };
+  const [draft, setDraft] = useState(emptyDraft);
 
-  const load = async () => {
+  const list=useList([token,statusFilter],load,selectedId);
+  async function load(next=1){
+    const request=list.start(next);
     if (!token) {
       setError("Token requerido");
       return;
@@ -33,21 +37,22 @@ export default function AdsModule({ token }) {
     setLoading(true);
     setError("");
     try {
-      const data = await adminFetchAds(token, { status: statusFilter || undefined });
+      const data = await adminFetchAds(token, {...request.options, status: statusFilter || undefined });
+      if(!request.receive(data))return;
+      setSelectedId(null);
       setAds(Array.isArray(data?.ads) ? data.ads : []);
     } catch (e) {
+      if(!request.current())return;
       setError(e?.message || "No se pudo cargar publicidad");
     } finally {
-      setLoading(false);
+      if(request.current())setLoading(false);
     }
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected) {setDraft(emptyDraft);return;}
     setDraft({
       name: selected.name || "",
       status: selected.status || "draft",
@@ -122,19 +127,19 @@ export default function AdsModule({ token }) {
   };
 
   return (
-    <div className="admin-split">
+    <div className="admin-split" data-detail={!!selectedId}>
       <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Publicidad</div>
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
-              <option value="">status: todos</option>
-              <option value="draft">draft</option>
-              <option value="active">active</option>
-              <option value="paused">paused</option>
+              <option value="">Todos los estados</option>
+              <option value="draft">Borrador</option>
+              <option value="active">Activo</option>
+              <option value="paused">En pausa</option>
               <option value="ended">ended</option>
             </select>
-            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={load}>
+            <button className="secondary-btn" type="button" disabled={loading || !token} onClick={()=>load(list.page)}>
               Recargar
             </button>
           </div>
@@ -149,17 +154,17 @@ export default function AdsModule({ token }) {
               <tr>
                 <th>ID</th>
                 <th>Nombre</th>
-                <th>Status</th>
-                <th>Placement</th>
+                <th>Estado</th>
+                <th>Ubicación</th>
               </tr>
             </thead>
             <tbody>
               {ads.map((a) => (
-                <tr key={a.id} className={String(selectedId) === String(a.id) ? "active" : ""} onClick={() => setSelectedId(a.id)}>
-                  <td>{a.id}</td>
-                  <td>{a.name || "—"}</td>
-                  <td>{a.status || "draft"}</td>
-                  <td>{a.placement || "home"}</td>
+                <tr tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} key={a.id} className={String(selectedId) === String(a.id) ? "active" : ""} onClick={() => setSelectedId(a.id)}>
+                  <td data-label="ID">{a.id}</td>
+                  <td data-label="Nombre">{a.name || "—"}</td>
+                  <td data-label="Status"><Status value={a.status || "draft"}/></td>
+                  <td data-label="Placement">{a.placement || "home"}</td>
                 </tr>
               ))}
               {!loading && ads.length === 0 ? (
@@ -172,9 +177,11 @@ export default function AdsModule({ token }) {
             </tbody>
           </table>
         </div>
+        <Pager list={list} busy={loading||saving}/>
       </section>
+      <section className="admin-panel" ref={list.panel} tabIndex={-1}>
+        {selectedId && <Back error={error} close={()=>setSelectedId(null)}/>}
 
-      <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">{selected ? "Editar campaña" : "Crear campaña"}</div>
         </div>
@@ -185,28 +192,28 @@ export default function AdsModule({ token }) {
             <input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Ej: Promo Home" />
           </div>
           <div className="admin-field">
-            <div className="admin-label">Status</div>
+            <div className="admin-label">Estado</div>
             <select value={draft.status} onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value }))}>
-              <option value="draft">draft</option>
-              <option value="active">active</option>
-              <option value="paused">paused</option>
+              <option value="draft">Borrador</option>
+              <option value="active">Activo</option>
+              <option value="paused">En pausa</option>
               <option value="ended">ended</option>
             </select>
           </div>
           <div className="admin-field">
-            <div className="admin-label">Placement</div>
+            <div className="admin-label">Ubicación</div>
             <select value={draft.placement} onChange={(e) => setDraft((d) => ({ ...d, placement: e.target.value }))}>
-              <option value="home">home</option>
+              <option value="home">Inicio</option>
               <option value="explore">explore</option>
               <option value="store">store</option>
             </select>
           </div>
           <div className="admin-field">
-            <div className="admin-label">Targeting (JSON)</div>
+            <div className="admin-label">Público objetivo (JSON)</div>
             <textarea value={draft.targetingJson} onChange={(e) => setDraft((d) => ({ ...d, targetingJson: e.target.value }))} style={{ minHeight: 110 }} />
           </div>
           <div className="admin-field">
-            <div className="admin-label">Creative (JSON)</div>
+            <div className="admin-label">Contenido del anuncio (JSON)</div>
             <textarea value={draft.creativeJson} onChange={(e) => setDraft((d) => ({ ...d, creativeJson: e.target.value }))} style={{ minHeight: 110 }} />
           </div>
 
