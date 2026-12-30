@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { fetchMyStore, resolveImageSrc, uploadMyStoreAsset, upsertMyStore, updateProduct } from "../services/api";
+import { fetchMyStore, resolveImageSrc, upsertMyStore, updateProduct } from "../services/api";
+import ShopEditor from "../components/ShopEditor";
+import { Sheet } from "../components/Editor";
 import { listingPrice } from "../services/catalog";
 
 const statusLabel = (s) => {
@@ -16,32 +18,11 @@ const statusLabel = (s) => {
 export default function StoreHub({ token, user, myProducts, refreshData, onRequireAuth }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [creating, create] = useState(true);
   const [store, setStore] = useState(null);
   const [lockedByAdmin, setLockedByAdmin] = useState(false);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("dashboard");
-
-  const [form, setForm] = useState({
-    name: "",
-    tagline: "",
-    description: "",
-    welcomeMessage: "",
-    announcement: "",
-    logoUrl: "",
-    bannerUrl: "",
-    themePrimary: "#2563eb",
-    themeAccent: "#0f172a",
-    themeBackground: "#ffffff",
-    layoutStyle: "boutique",
-    instagramUrl: "",
-    whatsappUrl: "",
-  });
-
-  const [logoFile, setLogoFile] = useState(null);
-  const [bannerFile, setBannerFile] = useState(null);
-  const [logoPreview, setLogoPreview] = useState("");
-  const [bannerPreview, setBannerPreview] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -57,24 +38,6 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
         const data = await fetchMyStore(token);
         if (cancelled) return;
         setStore(data.store || null);
-        if (data.store) {
-          setForm((prev) => ({
-            ...prev,
-            name: data.store.name || "",
-            tagline: data.store.tagline || "",
-            description: data.store.description || "",
-            welcomeMessage: data.store.welcomeMessage || "",
-            announcement: data.store.announcement || "",
-            logoUrl: data.store.logoUrl || "",
-            bannerUrl: data.store.bannerUrl || "",
-            themePrimary: data.store.themePrimary || "#2563eb",
-            themeAccent: data.store.themeAccent || "#0f172a",
-            themeBackground: data.store.themeBackground || "#ffffff",
-            layoutStyle: data.store.layoutStyle || "boutique",
-            instagramUrl: data.store.instagramUrl || "",
-            whatsappUrl: data.store.whatsappUrl || "",
-          }));
-        }
       } catch (e) {
         if (cancelled) return;
         if (e?.status === 401) {
@@ -100,331 +63,14 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
     };
   }, [token]);
 
-  useEffect(() => {
-    if (!logoFile) {
-      setLogoPreview("");
-      return;
-    }
-    const url = URL.createObjectURL(logoFile);
-    setLogoPreview(url);
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [logoFile]);
-
-  useEffect(() => {
-    if (!bannerFile) {
-      setBannerPreview("");
-      return;
-    }
-    const url = URL.createObjectURL(bannerFile);
-    setBannerPreview(url);
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [bannerFile]);
-
-  const normalizeHex = (value, fallback) => {
-    const raw = String(value || "").trim();
-    if (!raw) return fallback;
-    const v = raw.startsWith("#") ? raw : `#${raw}`;
-    const ok = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(v);
-    return ok ? v.toLowerCase() : fallback;
-  };
-
-  const saveStore = async () => {
-    if (!token) return;
-    setSaving(true);
-    setError("");
-    try {
-      if (!form.name || !String(form.name).trim()) {
-        setError("El nombre de la tienda es obligatorio.");
-        return;
-      }
-
-      let logoUrl = form.logoUrl || "";
-      let bannerUrl = form.bannerUrl || "";
-
-      if (logoFile) {
-        const up = await uploadMyStoreAsset(token, logoFile, "logo");
-        logoUrl = up?.url || logoUrl;
-      }
-      if (bannerFile) {
-        const up = await uploadMyStoreAsset(token, bannerFile, "banner");
-        bannerUrl = up?.url || bannerUrl;
-      }
-
-      if (!logoUrl) {
-        setError("Sube un logo para que tu tienda se vea profesional.");
-        return;
-      }
-      if (!bannerUrl) {
-        setError("Sube un banner: es la primera impresión de tu tienda.");
-        return;
-      }
-
-      const payload = {
-        ...form,
-        logoUrl,
-        bannerUrl,
-        themePrimary: normalizeHex(form.themePrimary, "#2563eb"),
-        themeAccent: normalizeHex(form.themeAccent, "#0f172a"),
-        themeBackground: normalizeHex(form.themeBackground, "#ffffff"),
-      };
-
-      const data = await upsertMyStore(token, payload);
-      setStore(data.store);
-      setForm((p) => ({
-        ...p,
-        logoUrl: data?.store?.logoUrl || logoUrl,
-        bannerUrl: data?.store?.bannerUrl || bannerUrl,
-      }));
-      setLogoFile(null);
-      setBannerFile(null);
+  const closeDesigner = () => store ? setTab("dashboard") : create(false);
+  const designer = () => <Sheet label="Tienda" close={closeDesigner}>
+    <ShopEditor products={myProducts} store={store} token={token} close={closeDesigner} save={async payload=>{
+      const result=await upsertMyStore(token,payload);
+      setStore(result.store);
       setTab("dashboard");
-    } catch (e) {
-      if (e?.status === 402 || e?.code === "STORE_SUBSCRIPTION_REQUIRED" || e?.status === 403 || e?.code === "STORE_SUBSCRIPTION_LOCKED") {
-        setLockedByAdmin(true);
-        return;
-      }
-      setError(e?.message || "No se pudo guardar la tienda");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const bannerSrc = bannerPreview || (form.bannerUrl ? resolveImageSrc(form.bannerUrl) : "");
-  const logoSrc = logoPreview || (form.logoUrl ? resolveImageSrc(form.logoUrl) : "");
-
-  const steps = useMemo(() => {
-    const okName = Boolean(String(form.name || "").trim());
-    const okImages = Boolean((logoFile || form.logoUrl) && (bannerFile || form.bannerUrl));
-    const okDesc = Boolean(String(form.description || "").trim());
-    const okBrand = Boolean(String(form.tagline || form.welcomeMessage || "").trim());
-    const score = [okName, okImages, okDesc, okBrand].filter(Boolean).length;
-    return { okName, okImages, okDesc, okBrand, score };
-  }, [form, logoFile, bannerFile]);
-
-  const renderStoreDesigner = (mode) => {
-    return (
-      <div className="store-create">
-        <div className="store-create-hero">
-          <div>
-            <h2>{mode === "create" ? "Crea tu Tienda" : "Diseña tu Tienda"}</h2>
-            <p>{mode === "create" ? "Diseña tu marca y empieza a vender en MAQUETI." : "Ajusta tu identidad visual y tu perfil de tienda."}</p>
-          </div>
-          <div className="store-create-progress-wrap" aria-label="Progreso">
-            <div className="store-create-progress">
-              <div className="store-create-progress-bar" style={{ width: `${(steps.score / 4) * 100}%` }} />
-            </div>
-            <div className="store-create-progress-meta">{`${steps.score}/4 listo`}</div>
-          </div>
-        </div>
-
-        {error ? <div className="msg">{error}</div> : null}
-
-        <div className="store-create-grid">
-          <div className="store-preview">
-            <div className="store-preview-card" style={{ background: normalizeHex(form.themeBackground, "#ffffff") }}>
-              <div
-                className="store-preview-banner"
-                style={
-                  bannerSrc
-                    ? { backgroundImage: `url(${bannerSrc})`, backgroundSize: "cover", backgroundPosition: "center" }
-                    : { background: "linear-gradient(135deg, rgba(37,99,235,0.25), rgba(15,23,42,0.15))" }
-                }
-              />
-              <div className="store-preview-body">
-                <div
-                  className="store-preview-logo"
-                  style={
-                    logoSrc
-                      ? { backgroundImage: `url(${logoSrc})`, backgroundSize: "cover", backgroundPosition: "center" }
-                      : { background: normalizeHex(form.themePrimary, "#2563eb") }
-                  }
-                />
-                <div className="store-preview-title" style={{ color: normalizeHex(form.themeAccent, "#0f172a") }}>
-                  {String(form.name || "").trim() || "Mi Tienda"}
-                </div>
-                <div className="store-preview-tagline">{String(form.tagline || "").trim() || "Tu escaparate digital"}</div>
-                <div className="store-preview-text">{String(form.welcomeMessage || "").trim() || "Bienvenidos a mi tienda online."}</div>
-                <div className="store-preview-sub">{String(form.description || "").trim() || "Aquí encontrarás productos al mejor precio."}</div>
-                {String(form.announcement || "").trim() ? <div className="store-preview-note">{form.announcement}</div> : null}
-              </div>
-            </div>
-            <div className="store-preview-hint">Vista previa en tiempo real</div>
-          </div>
-
-          <div className="store-create-form">
-            <div className="store-block">
-              <div className="store-block-head">
-                <h3>Identidad de la tienda</h3>
-                <p>El nombre y el mensaje ayudan a que tu marca se recuerde.</p>
-              </div>
-              <div className="store-field">
-                <label>Nombre de la tienda</label>
-                <input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Ej: Evongo Store" />
-              </div>
-              <div className="store-field">
-                <label>Lema de marca</label>
-                <input value={form.tagline} onChange={(e) => setForm((p) => ({ ...p, tagline: e.target.value }))} placeholder="Ej: Tecnología urbana, precios reales" />
-              </div>
-              <div className="store-field">
-                <label>Mensaje de bienvenida (opcional)</label>
-                <input value={form.welcomeMessage} onChange={(e) => setForm((p) => ({ ...p, welcomeMessage: e.target.value }))} placeholder="Ej: Envíos rápidos y atención premium" />
-              </div>
-              <div className="store-field">
-                <label>Aviso destacado (opcional)</label>
-                <input value={form.announcement} onChange={(e) => setForm((p) => ({ ...p, announcement: e.target.value }))} placeholder="Ej: Oferta semanal: 2x1 en accesorios" />
-              </div>
-            </div>
-
-            <div className="store-block">
-              <div className="store-block-head">
-                <h3>Imágenes de la tienda</h3>
-                <p>Un buen logo y banner elevan tu tienda al instante.</p>
-              </div>
-
-              <div className="store-upload-row">
-                <div className="store-upload">
-                  <div className="store-upload-label">Logo</div>
-                  <label className="store-upload-card">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => setLogoFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
-                    />
-                    <div
-                      className="store-upload-preview"
-                      style={
-                        logoSrc
-                          ? { backgroundImage: `url(${logoSrc})`, backgroundSize: "cover", backgroundPosition: "center" }
-                          : { background: "rgba(15, 23, 42, 0.05)" }
-                      }
-                    />
-                    <div className="store-upload-cta">{logoSrc ? "Cambiar logo" : "Subir logo"}</div>
-                  </label>
-                  {logoSrc ? (
-                    <button
-                      className="store-upload-remove"
-                      type="button"
-                      onClick={() => {
-                        setLogoFile(null);
-                        setForm((p) => ({ ...p, logoUrl: "" }));
-                      }}
-                    >
-                      Quitar
-                    </button>
-                  ) : (
-                    <div className="store-upload-hint">Un logo profesional genera confianza.</div>
-                  )}
-                </div>
-
-                <div className="store-upload">
-                  <div className="store-upload-label">Banner</div>
-                  <label className="store-upload-card">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => setBannerFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
-                    />
-                    <div
-                      className="store-upload-preview store-upload-preview-banner"
-                      style={
-                        bannerSrc
-                          ? { backgroundImage: `url(${bannerSrc})`, backgroundSize: "cover", backgroundPosition: "center" }
-                          : { background: "rgba(15, 23, 42, 0.05)" }
-                      }
-                    />
-                    <div className="store-upload-cta">{bannerSrc ? "Cambiar banner" : "Subir banner"}</div>
-                  </label>
-                  {bannerSrc ? (
-                    <button
-                      className="store-upload-remove"
-                      type="button"
-                      onClick={() => {
-                        setBannerFile(null);
-                        setForm((p) => ({ ...p, bannerUrl: "" }));
-                      }}
-                    >
-                      Quitar
-                    </button>
-                  ) : (
-                    <div className="store-upload-hint">El banner es tu primera impresión.</div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="store-block">
-              <div className="store-block-head">
-                <h3>Descripción</h3>
-                <p>Cuenta qué vendes y por qué tu tienda es especial.</p>
-              </div>
-              <div className="store-field">
-                <label>Descripción</label>
-                <textarea value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} placeholder="Ej: Tecnología, moda y ofertas exclusivas cada semana." />
-              </div>
-              <div className="store-field">
-                <label>Estilo del escaparate</label>
-                <select value={form.layoutStyle} onChange={(e) => setForm((p) => ({ ...p, layoutStyle: e.target.value }))}>
-                  <option value="boutique">Boutique premium</option>
-                  <option value="street">Urbano visual</option>
-                  <option value="minimal">Minimal limpio</option>
-                </select>
-              </div>
-              <div className="store-field">
-                <label>Instagram o red social (opcional)</label>
-                <input value={form.instagramUrl} onChange={(e) => setForm((p) => ({ ...p, instagramUrl: e.target.value }))} placeholder="https://instagram.com/tu_tienda" />
-              </div>
-              <div className="store-field">
-                <label>WhatsApp o contacto directo (opcional)</label>
-                <input value={form.whatsappUrl} onChange={(e) => setForm((p) => ({ ...p, whatsappUrl: e.target.value }))} placeholder="https://wa.me/..." />
-              </div>
-            </div>
-
-            <div className="store-block">
-              <div className="store-block-head">
-                <h3>Estilo visual</h3>
-                <p>Personaliza tus colores y verás el cambio en la vista previa.</p>
-              </div>
-
-              <div className="store-color-grid">
-                <div className="store-color">
-                  <div className="store-color-label">Color principal</div>
-                  <div className="store-color-row">
-                    <input type="color" value={normalizeHex(form.themePrimary, "#2563eb")} onChange={(e) => setForm((p) => ({ ...p, themePrimary: e.target.value }))} />
-                    <input value={form.themePrimary} onChange={(e) => setForm((p) => ({ ...p, themePrimary: e.target.value }))} placeholder="#2563eb" />
-                  </div>
-                </div>
-                <div className="store-color">
-                  <div className="store-color-label">Color secundario</div>
-                  <div className="store-color-row">
-                    <input type="color" value={normalizeHex(form.themeAccent, "#0f172a")} onChange={(e) => setForm((p) => ({ ...p, themeAccent: e.target.value }))} />
-                    <input value={form.themeAccent} onChange={(e) => setForm((p) => ({ ...p, themeAccent: e.target.value }))} placeholder="#0f172a" />
-                  </div>
-                </div>
-                <div className="store-color">
-                  <div className="store-color-label">Color de fondo</div>
-                  <div className="store-color-row">
-                    <input type="color" value={normalizeHex(form.themeBackground, "#ffffff")} onChange={(e) => setForm((p) => ({ ...p, themeBackground: e.target.value }))} />
-                    <input value={form.themeBackground} onChange={(e) => setForm((p) => ({ ...p, themeBackground: e.target.value }))} placeholder="#ffffff" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="store-cta">
-              <button className="primary-btn store-cta-btn" type="button" disabled={saving} onClick={saveStore}>
-                {saving ? "Creando…" : mode === "create" ? "Crear mi tienda" : "Guardar cambios"}
-              </button>
-              <div className="store-cta-hint">Revisaremos tus datos y podrás editarlo después.</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
+    }}/>
+  </Sheet>;
 
   const productsByStatus = useMemo(() => {
     const list = Array.isArray(myProducts) ? myProducts : [];
@@ -475,7 +121,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
   if (!store) {
     return (
       <div className="view-container">
-        {renderStoreDesigner("create")}
+        <button className="market-primary" onClick={()=>create(true)}>Crear tienda</button>{creating && designer()}
       </div>
     );
   }
@@ -538,7 +184,7 @@ export default function StoreHub({ token, user, myProducts, refreshData, onRequi
         </div>
       ) : null}
 
-      {tab === "design" && renderStoreDesigner("edit")}
+      {tab === "design" && designer()}
 
       {tab === "products" ? (
         myProducts.length === 0 ? (

@@ -12,6 +12,9 @@ import InstallPrompt from "./src/components/InstallPrompt";
 import { fetchMyProducts as loadMyProducts, fetchProducts, getCurrentProfile } from "./src/services/api";
 import { initialFilters, propertyTypes } from "./src/services/catalog";
 import { isRecoveryLink, requireSupabase } from "./src/services/supabase";
+import {Sheet, QuickEdit} from "./src/components/Editor";
+import "./styles/publish.css";
+const FormLab = lazy(() => import("./src/pages/FormLab"));
 const AddProductView = lazy(() => import("./src/pages/Publish"));
 
 const ChatListPage = lazy(() => import("./src/pages/ChatPage").then(module => ({ default: module.ChatListPage })));
@@ -32,13 +35,16 @@ const AuthRequiredView = ({ title, message, onLogin }) => (
   </main>
 );
 
-const InventoryView = ({ myProducts }) => {
+const InventoryView = ({ myProducts,refresh }) => {
+  const [editing,edit]=React.useState(null);
+  const close=()=>edit(null);
   const total = myProducts.length;
   const low = myProducts.filter((p) => Number(p.stock || 0) > 0 && Number(p.stock || 0) < 3).length;
 
   return (
     <div className="view-container">
       <h2>Inventario</h2>
+      {editing && <Sheet label="Inventario" close={close}><QuickEdit product={editing} {...{refresh,close}}/></Sheet>}
       <div className="inventory-metrics">
         <div className="metric">
           <span>Total</span>
@@ -62,6 +68,7 @@ const InventoryView = ({ myProducts }) => {
                 <p>{p.sku ? `SKU: ${p.sku}` : `Categoría: ${p.category || "Otros"}`}</p>
               </div>
               <div className={`inv-status ${status.cls}`}>{status.label}</div>
+              <button onClick={()=>edit(p)}>Editar</button>
             </div>
           );
         })}
@@ -297,7 +304,7 @@ function App() {
   };
 
   const activePath = location.pathname;
-  const demo = import.meta.env.DEV && activePath === "/demo-publicar";
+  const demo = import.meta.env.DEV && ["/demo-publicar","/demo-formularios"].includes(activePath);
   const composing = demo || (activePath === "/add" && isLogged);
   const isAdmin = Boolean(user?.isAdmin);
   const pendingProperty = propertyTypes.find(type => type.id === new URLSearchParams(location.search).get("tipo"));
@@ -378,12 +385,16 @@ function App() {
           {["/", "/unicorn", "/explore", "/favorites", "/stores"].map(path => (
             <Route key={path} path={path} element={<HomePage key={path} {...catalogProps} />} />
           ))}
+          {import.meta.env.DEV && <Route path="/demo-formularios" element={<FormLab/>} />}
           {import.meta.env.DEV && <Route path="/demo-publicar" element={<AddProductView demo />} />}
           <Route path="/shop/:slug" element={<PublicStorePage favorites={favorites} toggleFavorite={toggleFavorite}/>} />
           <Route
             path="/add"
             element={
-              isLogged ? <AddProductView key={user.id + ":" + pendingProperty?.id} user={user} preset={pendingProperty} onCreated={() => refreshData(token, user)} /> : <AuthRequiredView
+              isLogged ? <AddProductView key={user.id + ":" + pendingProperty?.id} user={user} preset={pendingProperty} onCreated={product => {
+                setMyProducts(current => [product, ...current.filter(item => item.id !== product.id)]);
+                void refreshData(token, user, false);
+              }} /> : <AuthRequiredView
                 title={pendingProperty ? "Publicar " + pendingProperty.label.toLowerCase() : "Subir Producto"}
                 message={pendingProperty ? "Crea tu anuncio inmobiliario y conecta directamente con compradores o inquilinos." : "Regístrate o inicia sesión para publicar productos."}
                 onLogin={() => openAuth(pendingProperty ? "Inicia sesión para publicar tu anuncio inmobiliario." : "Regístrate o inicia sesión para publicar productos.", activePath + location.search)}
@@ -393,7 +404,7 @@ function App() {
           <Route
             path="/inventory"
             element={
-              isLogged ? <InventoryView myProducts={myProducts} /> : <AuthRequiredView title="Inventario" message="Regístrate o inicia sesión para ver tu inventario." onLogin={() => openAuth("Regístrate o inicia sesión para ver tu inventario.")} />
+              isLogged ? <InventoryView refresh={()=>refreshData(token,user,false)} myProducts={myProducts} /> : <AuthRequiredView title="Inventario" message="Regístrate o inicia sesión para ver tu inventario." onLogin={() => openAuth("Regístrate o inicia sesión para ver tu inventario.")} />
             }
           />
           <Route

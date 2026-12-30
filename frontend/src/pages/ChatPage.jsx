@@ -114,6 +114,7 @@ function Conversation({ token, user, id }) {
   const [hasOlder, setHasOlder] = useState(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [convData, setConvData] = useState(null);
+  const [suggestions,toggle]=useState(false);
   const [text, setText] = useState(location.state?.draft || "");
   const [notice, setNotice] = useState("");
   const [images, setImages] = useState([]);
@@ -229,11 +230,16 @@ function Conversation({ token, user, id }) {
           <div className="chat-header-info">
             <h1>{otherName}</h1>
           </div>
-          <button className="chat-more-btn" type="button" aria-label="Todos los mensajes" title="Todos los mensajes" onClick={() => navigate("/chats")}>
+          <button className="chat-more-btn" type="button" aria-label="Respuestas rápidas" title="Respuestas rápidas" aria-expanded={suggestions} onClick={()=>toggle(!suggestions)}>
             <MessageCircle size={19}/>
           </button>
         </div>
 
+        {suggestions && <div className="mq-options">
+          {["¿Sigue disponible?","¿Dónde podemos quedar?","¿Es negociable?","Sí, está disponible."].map(reply=>
+            <button type="button" key={reply} onClick={()=>{setText(t=>[t,reply].filter(Boolean).join(" "));toggle(false);}}>{reply}</button>)}
+          <button type="button" onClick={()=>navigate("/chats")}>Todos los mensajes</button>
+        </div>}
         <div className="chat-product-banner">
           <button
             className="chat-product-mini"

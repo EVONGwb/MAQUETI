@@ -40,6 +40,7 @@ const mapStore = (row) => row ? ({
   description: row.description || "", welcomeMessage: row.welcome_message || "", announcement: row.announcement || "",
   logoUrl: row.logo_url || "", bannerUrl: row.banner_url || "", themePrimary: row.theme_primary || "#2563eb",
   themeAccent: row.theme_accent || "#0f172a", themeBackground: row.theme_background || "#ffffff",
+  featuredIds: (row.featured_ids || []).map(Number),
   layoutStyle: row.layout_style || "boutique", instagramUrl: row.instagram_url || "", whatsappUrl: row.whatsapp_url || "",
   status: row.status || "active", createdAt: row.created_at, updatedAt: row.updated_at,
 }) : null;
@@ -190,6 +191,7 @@ export const upsertMyStore = async (_token, payload) => {
     description: payload?.description || "", welcome_message: payload?.welcomeMessage || "", announcement: payload?.announcement || "",
     logo_url: payload?.logoUrl || "", banner_url: payload?.bannerUrl || "", theme_primary: payload?.themePrimary || "#2563eb",
     theme_accent: payload?.themeAccent || "#0f172a", theme_background: payload?.themeBackground || "#ffffff",
+    ...(payload.featuredIds ? {featured_ids:payload.featuredIds} : {}),
     layout_style: payload?.layoutStyle || "boutique", instagram_url: payload?.instagramUrl || "", whatsapp_url: payload?.whatsappUrl || "",
     updated_at: now(),
   };

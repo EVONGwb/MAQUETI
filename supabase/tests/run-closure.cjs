@@ -9,8 +9,9 @@ async function run() {
     await db.exec(`
 create role anon;create role authenticated;create role service_role;
 create schema auth;create schema storage;
+grant usage on schema auth to authenticated, anon;
 create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_app_meta_data jsonb, raw_user_meta_data jsonb);
-create function auth.uid() returns uuid language sql as 'select current_setting(\'\'request.jwt.claim.sub\'\',true)::uuid';
+create function auth.uid() returns uuid language sql as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 create function auth.jwt() returns jsonb language sql as 'select null::jsonb';
 create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,owner_id text);
 create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -23,6 +24,8 @@ set maqueti.test_storage='mock';`);
     }
     await db.exec(fs.readFileSync(path.join(__dirname, "account_closure.local.sql"), "utf8"));
     console.log("Account closure tests passed");
+    await db.exec(fs.readFileSync(path.join(__dirname, "editors.local.sql"), "utf8"));
+    console.log("Editor tests passed");
   } finally {
     await db.close();
   }

@@ -172,6 +172,7 @@ export default function ProductsModule({ token }) {
           <div className="admin-muted">Selecciona un producto.</div>
         ) : (
           <div className="admin-form">
+            <h3 className="mq-stage">Anuncio y disponibilidad</h3>
             <div className="admin-field">
               <div className="admin-label">Título</div>
               <input value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
@@ -194,6 +195,7 @@ export default function ProductsModule({ token }) {
               <div className="admin-label">Stock</div>
               <input value={draft.stock} onChange={(e) => setDraft((d) => ({ ...d, stock: e.target.value }))} inputMode="numeric" />
             </div>
+            <h3 className="mq-stage">Detalles del producto</h3>
             <div className="admin-field">
               <div className="admin-label">Categoría</div>
               <input value={draft.category} onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))} />

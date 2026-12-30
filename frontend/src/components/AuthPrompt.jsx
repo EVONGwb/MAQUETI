@@ -92,9 +92,11 @@ export default function AuthPrompt({ initialMode, message, onClose, error, clear
       onClick={event => { if (!submitting && event.target === ref.current) onClose(); }}>
       <div>
         <div className="market-heading">
+          <img width="44" height="44" src="/pwa-192.png" alt="MAQUETI"/>
           <h2 id="access-heading">{heading}</h2>
           <button type="button" className="icon-action" disabled={submitting} onClick={onClose} aria-label="Cerrar"><X size={20}/></button>
         </div>
+        {(mode==="forgot" || recovery) && <strong className="mq-stage">{recovery?"2 de 2 · Nueva contraseña":"1 de 2 · Verifica tu correo"}</strong>}
         {login && !feedback.notice && <p>{message}</p>}
         {register && <p>Si ya usabas MAQUETI, confirma el mismo correo para recuperar tus anuncios y tu tienda.</p>}
         {(login || register) && <LegalLinks />}
@@ -114,6 +116,7 @@ export default function AuthPrompt({ initialMode, message, onClose, error, clear
                 {showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}
               </button>
             </span>
+            {!login && <small>Mínimo 8 caracteres</small>}
           </label>}
           {recovery && <label>Repetir contraseña<input name="confirm" type="password" required minLength={8} autoComplete="new-password"/></label>}
           {(error || feedback.error) && <span role="alert">{error || feedback.error}</span>}

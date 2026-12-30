@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Camera, Images, Check, ChevronLeft, ChevronRight, Star, Trash2, Pencil, MapPin, Plus, Smartphone, Shirt, Sofa, House, Car, Gamepad2, Dumbbell, Baby, Sparkles, Gem, PawPrint, Wrench, Shapes, Package, ImagePlus } from "lucide-react";
 import { categoryNames, propertyTypes, validateListing, isMonthlyRent } from "../services/catalog";
-import { fcfaToEuro } from "../services/format";
-import { createProduct, uploadProductImage } from "../services/api";
+import { Steps } from "../components/Editor";
+import { euroToFcfa, fcfaToEuro } from "../services/format";
+import { createProduct, uploadProductImage, updateProduct, resolveImageSrc } from "../services/api";
 import { draft, compressPhoto, demoListing } from "../services/publishDraft";
 import "../../styles/publish.css";
 
@@ -32,6 +33,7 @@ const format = digits => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 function Photo({file}) {
   const [url, setUrl] = useState();
   useEffect(() => {
+    if(typeof file==="string"){setUrl(resolveImageSrc(file));return;}
     const src = URL.createObjectURL(file);
     setUrl(src);
     return () => URL.revokeObjectURL(src);
@@ -105,10 +107,21 @@ function Gallery({files, change, busy, add, review, edit}) {
   </div>;
 }
 
-export default function Publish({user,preset,onCreated,demo=false}) {
+function listingDraft(item) {
+  const other = item.location && !cities.includes(item.location);
+  const custom = item.condition && !["Nuevo","Como nuevo","Buen estado","Aceptable"].includes(item.condition);
+  return {...empty, title:item.title, price:String(euroToFcfa(item.price)),
+    files:[...new Set([item.imageUrl,...(item.imageUrls || [])].filter(Boolean))],
+    category:item.category,subcategory:item.subcategory || "",description:item.description || "",
+    stock:String(item.stock ?? ""),sku:item.sku || "",city:other?"Otra":item.location || "",
+    customCity:other?item.location:"",condition:custom?"Otro":item.condition || "Como nuevo",
+    customCondition:custom?item.condition:""};
+}
+
+export default function Publish({user,preset,onCreated,demo=false,item,close}) {
   const navigate = useNavigate();
-  const key = demo ? "demo" : user.id+":"+(preset?.id || "general");
-  const initial = preset ? {...empty, category:"Inmuebles", subcategory:preset.label} : empty;
+  const key = (demo ? "demo" : user.id)+":"+(item ? "edit:"+item.id : preset?.id || "general");
+  const initial = item ? listingDraft(item) : preset ? {...empty, category:"Inmuebles", subcategory:preset.label} : empty;
   const [data,set] = useState(initial);
   const [step,stage] = useState(0);
   const [ready,start] = useState(false);
@@ -120,9 +133,9 @@ export default function Publish({user,preset,onCreated,demo=false}) {
   const [choosing,choose] = useState(false);
   const CategoryIcon = icons[categoryNames.indexOf(data.category)] || Shapes;
   const heading = useRef();
-  const saved = useRef(null);
+  const saved = useRef(initial);
   const uploaded = useRef(new WeakMap());
-  const canInventory = demo || user?.isAdmin || user?.storeSubscriptionStatus==="active";
+  const canInventory = demo || item?.stock != null || !!item?.sku || user?.isAdmin || user?.storeSubscriptionStatus==="active";
   const property = data.category==="Inmuebles";
   const inventory = canInventory && !property && data.category!=="Servicios";
   const city = (data.city==="Otra"?data.customCity:data.city).trim();
@@ -134,7 +147,7 @@ export default function Publish({user,preset,onCreated,demo=false}) {
     let live=true;
     async function restore(){
       try {
-        const previous=await draft(key) || (demo ? await demoListing() : null);
+        const previous=await draft(key) || (demo && !item ? await demoListing() : null);
         if(live && previous) {
           saved.current=previous;
           set(previous);
@@ -161,7 +174,7 @@ export default function Publish({user,preset,onCreated,demo=false}) {
     warn("");
     choose(false);
     stage(n);
-    heading.current?.closest(".main-content")?.scrollTo(0,0);
+    heading.current?.closest("dialog, .main-content")?.scrollTo(0,0);
     heading.current?.focus({preventScroll:true});
   }
   async function add(incoming){
@@ -185,33 +198,34 @@ export default function Publish({user,preset,onCreated,demo=false}) {
       const amount=validateListing({...data,location:city,stock});
       if(!condition) throw new Error("Indica el estado del producto.");
       if(step===1) return go(2);
-      if(demo){finish(true);return;}
+      if(demo){if(item) {await draft(key,null);close();} else finish(true);return;}
       warn("");
       const imageUrls=[];
       for(const file of data.files){
+        if(typeof file==="string"){imageUrls.push(file);continue;}
         working("Subiendo foto "+(imageUrls.length+1)+" de "+data.files.length+"…");
         if(!uploaded.current.has(file)) uploaded.current.set(file,await uploadProductImage(file));
         imageUrls.push(uploaded.current.get(file));
       }
-      working("Publicando…");
-      await createProduct({title:data.title.trim(),price:fcfaToEuro(amount),category:data.category,
+      working(item?"Guardando…":"Publicando…");
+      const payload = {title:data.title.trim(),price:fcfaToEuro(amount),category:data.category,
         subcategory:data.subcategory || null,condition,location:city || null,
         description:data.description.trim() || null, stock:stock===""?null:Number(stock),
-        sku:inventory && data.sku.trim() || null,imageUrls,imageUrl:imageUrls[0] || null});
-      finish(true);
-      await draft(key,null).catch(()=>notice("No se pudo borrar el borrador local"));
-      onCreated?.();
+        sku:inventory && data.sku.trim() || null,imageUrls,imageUrl:imageUrls[0] || null};
+      const {product} = item ? await updateProduct(item.id,null,payload) : await createProduct(payload);
+      const draftRemoved = await draft(key,null).then(()=>true,()=>false);
+      if(item){await onCreated(product);close();return;}
+      onCreated(product);
+      navigate("/profile", {replace:true, state:{publishedId:product.id, draftRemoved}});
     } catch(e){
       limited(e.code==="PRODUCT_LIMIT_REACHED");
       warn(e.message || "No se pudo publicar. Inténtalo de nuevo.");
     } finally {working("");}
   }
   if(!ready) return <div className="market-empty">Cargando borrador…</div>;
-  if(done) return <main className="market-empty">
-    <Check size={42}/><h2>{demo?"Demo completada. No se ha publicado nada.":"Anuncio publicado"}</h2>
-    {!demo && status.startsWith("No se pudo") && <p>{status}</p>}
-    {demo?<button className="market-primary" onClick={()=>{finish(false);stage(0);}}>Repetir</button>:
-      <Link className="market-primary" to="/profile">Ver mis anuncios</Link>}
+  if(demo && done) return <main className="market-empty">
+    <Check size={42}/><h2>Demo completada. No se ha publicado nada.</h2>
+    <button className="market-primary" onClick={()=>{finish(false);stage(0);}}>Repetir</button>
   </main>;
 
   const monthly=isMonthlyRent(data);
@@ -219,8 +233,8 @@ export default function Publish({user,preset,onCreated,demo=false}) {
   const edit=()=>go(1);
   return <main className="pub">
     <div className="pub-top">
-      <button disabled={!!busy} aria-label="Volver" onClick={()=>step?go(step-1):navigate("/")}><ArrowLeft size={22}/></button>
-      <Link to="/"><img src="/pwa-192.png" width="36" height="36" alt=""/>MAQUETI</Link>
+      <button disabled={!!busy} aria-label="Volver" onClick={()=>step?go(step-1):item?close():navigate("/")}><ArrowLeft size={22}/></button>
+      {item?<strong>Editar anuncio</strong>:<Link to="/"><img src="/pwa-192.png" width="36" height="36" alt=""/>MAQUETI</Link>}
       <button aria-label="Descartar borrador" title="Descartar borrador" disabled={!!busy} onClick={async()=>{
         if(!window.confirm("¿Descartar el borrador y sus fotos de este dispositivo?"))return;
         working("Borrando…");
@@ -229,11 +243,7 @@ export default function Publish({user,preset,onCreated,demo=false}) {
         finally {working("");}
       }}><Trash2 size={19}/></button>
     </div>
-    <div className="pub-steps">{["Fotos","Detalles","Vista previa"].map((name,i)=>
-      <button key={name} disabled={i>=step || !!busy} aria-current={i===step?"step":undefined}
-        className={i<=step?"active":""} onClick={()=>go(i)}>
-        <span>{i<step?<Check size={15}/>:i+1}</span>{name}
-      </button>)}</div>
+    <Steps labels={["Fotos","Detalles","Vista previa"]} step={step} go={go} busy={!!busy}/>
     <div className="pub-heading">
       <h1 tabIndex={-1} ref={heading}>{["Añade tus fotos","Cuéntanos qué ofreces","Así se verá tu anuncio"][step]}</h1>
       {step===0 && <span>{data.files.length} / 5</span>}
@@ -295,10 +305,10 @@ export default function Publish({user,preset,onCreated,demo=false}) {
     <div className="pub-actions">
       {error && <div role="alert">{error} {limit && <Link to="/store">Mi tienda</Link>}</div>}
       <button className="pub-next" disabled={!!busy} onClick={next}>
-        {busy || (step===2?demo?"Simular publicación":"Publicar anuncio":step===1?"Ver anuncio":data.files.length?"Continuar":"Continuar sin fotos")}
+        {busy || (step===2?item?"Guardar cambios":demo?"Simular publicación":"Publicar anuncio":step===1?"Ver anuncio":data.files.length?"Continuar":"Continuar sin fotos")}
         {!busy && (step===2?<Check size={20}/>:<ArrowRight size={20}/>)}
       </button>
-      <small role="status">{demo?"Demo local · No se publicará nada":status || "Nuevo anuncio"}</small>
+      <small role="status">{demo?"Demo local · No se publicará nada":status || (item?"Editar anuncio":"Nuevo anuncio")}</small>
     </div>
   </main>;
 }

@@ -50,7 +50,8 @@ export default function PublicStorePage({ favorites, toggleFavorite }) {
 
   const categories = [...new Set(products.map(product => product.category))];
   const visibleProducts = selected ? products.filter(p => p.category === selected) : products;
-  const featuredProducts = products.slice(0, 8);
+  const selectedProducts = (store?.featuredIds || []).map(id=>products.find(p=>p.id===id)).filter(Boolean);
+  const featuredProducts = selectedProducts.length ? selectedProducts : products.slice(0, 8);
 
   if (loading) {
     return (
@@ -99,16 +100,16 @@ export default function PublicStorePage({ favorites, toggleFavorite }) {
             {/^https?:\/\//i.test(store.whatsappUrl) && <a href={store.whatsappUrl} target="_blank" rel="noreferrer">WhatsApp</a>}
           </div>
         </section>
-        {featuredProducts.length > 1 && <section className="boutique-showcase" aria-label="Destacados de la tienda">
+        {featuredProducts.length > 0 && <section className="boutique-showcase" aria-label="Destacados de la tienda">
           <div className="market-heading">
             <h2>Destacados</h2>
-            <button type="button" className="icon-action" aria-label={paused ? "Reanudar" : "Pausar"} onClick={() => setPaused(!paused)}>
+            {featuredProducts.length>1 && <button type="button" className="icon-action" aria-label={paused ? "Reanudar" : "Pausar"} onClick={() => setPaused(!paused)}>
               {paused ? <Play size={18}/> : <Pause size={18}/>}
-            </button>
+            </button>}
           </div>
-          <div className="boutique-strip" data-paused={paused}>
+          <div className="boutique-strip" data-paused={paused || featuredProducts.length===1}>
             <div>
-              {[...featuredProducts, ...featuredProducts].map((p, index) => (
+              {(featuredProducts.length===1 ? featuredProducts : [...featuredProducts,...featuredProducts]).map((p, index) => (
                 <Link key={index} to={"/product/" + p.id} state={{from: "/shop/" + slug}}
                   tabIndex={index >= featuredProducts.length ? -1 : 0} aria-hidden={index >= featuredProducts.length}>
                   <img src={resolveImageSrc(p.imageUrl)} alt=""/>

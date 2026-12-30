@@ -147,6 +147,7 @@ export default function StoresModule({ token }) {
           <div className="admin-muted">Selecciona una tienda.</div>
         ) : (
           <div className="admin-form">
+            <h3 className="mq-stage">Datos de la tienda</h3>
             <div className="admin-field">
               <div className="admin-label">Nombre</div>
               <input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
@@ -167,6 +168,7 @@ export default function StoresModule({ token }) {
               <div className="admin-label">Descripción</div>
               <input value={draft.description} onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))} />
             </div>
+            <h3 className="mq-stage">Imagen y estilo</h3>
             <div className="admin-field">
               <div className="admin-label">Logo URL</div>
               <input value={draft.logoUrl} onChange={(e) => setDraft((d) => ({ ...d, logoUrl: e.target.value }))} />

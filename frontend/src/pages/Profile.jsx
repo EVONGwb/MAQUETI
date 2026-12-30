@@ -1,12 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { BarChart3, Brush, Camera, Crown, Heart, LogOut, Package, Save, ShieldCheck, Store as StoreIcon, Trash2, Pencil, X } from "lucide-react";
-import { deleteProduct, resolveImageSrc, updateMyProfile, updateProduct, uploadStoreMedia } from "../services/api";
-import { categoryNames, isMonthlyRent, listingPrice, propertyTypes, validateListing } from "../services/catalog";
-import { euroToFcfa, fcfaToEuro } from "../services/format";
+import { useLocation, useNavigate } from "react-router-dom";
+import { BarChart3, Brush, Camera, Crown, Heart, LogOut, Package, Zap, ShieldCheck, Store as StoreIcon, Trash2, Pencil } from "lucide-react";
+import { deleteProduct, resolveImageSrc, updateMyProfile } from "../services/api";
+import { listingPrice } from "../services/catalog";
+import Publish from "./Publish";
+import { Sheet, ProfileEditor, QuickEdit } from "../components/Editor";
 
 export default function ProfilePage({ user, myProducts, token, refreshData, onLogout }) {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const productsSection = useRef(null);
+  const [publishedId, setPublishedId] = useState(state?.publishedId);
+  useEffect(() => {
+    if (!publishedId) return;
+    const frame = requestAnimationFrame(() => productsSection.current?.scrollIntoView({block:"start"}));
+    const timer = setTimeout(() => setPublishedId(null), 5000);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [publishedId]);
   const list = Array.isArray(myProducts) ? myProducts : [];
   const storeActive = user?.storeSubscriptionStatus === "active";
   const freeLimit = 10;
@@ -24,23 +37,6 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
   );
   const remaining = storeActive ? null : Math.max(0, freeLimit - activeCount);
 
-  const categories = categoryNames;
-  const subcategoryMap = {
-    Tecnología: ["Móviles", "Ordenadores", "Consolas", "Audio", "TV y vídeo", "Accesorios", "Wearables", "Componentes", "Otros"],
-    Moda: ["Hombre", "Mujer", "Niños", "Zapatos", "Bolsos", "Relojes", "Accesorios", "Otros"],
-    Hogar: ["Muebles", "Decoración", "Cocina", "Electrodomésticos", "Jardín", "Limpieza", "Iluminación", "Otros"],
-    Inmuebles: propertyTypes.map(type => type.label),
-    Motor: ["Coches", "Motos", "Recambios", "Accesorios", "Neumáticos", "Herramientas", "Otros"],
-    Gaming: ["Consolas", "Juegos", "PC Gaming", "Mandos", "Accesorios", "Coleccionables", "Otros"],
-    Deporte: ["Fitness", "Fútbol", "Running", "Ciclismo", "Outdoor", "Natación", "Otros"],
-    Belleza: ["Perfumes", "Maquillaje", "Cuidado facial", "Cuidado capilar", "Cuidado corporal", "Otros"],
-    Coleccionismo: ["Trading Cards", "Figuras", "Vintage", "Comics", "Arte", "Monedas", "Otros"],
-    Niños: ["Ropa", "Juguetes", "Carritos", "Sillas", "Higiene", "Otros"],
-    Mascotas: ["Accesorios", "Alimentación", "Higiene", "Transportines", "Otros"],
-    Servicios: ["Reparaciones", "Mudanzas", "Clases", "Eventos", "Otros"],
-    Otros: ["General"],
-  };
-
   const normalizeCategory = (category, subcategory) => {
     const rawCat = String(category || "").trim();
     const rawSub = String(subcategory || "").trim();
@@ -56,123 +52,16 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
     return { category: rawCat || "Otros", subcategory: "" };
   };
 
-  const [profile, setProfile] = useState(() => ({
-    name: user?.name || "Usuario",
-    email: user?.email || "",
-    avatarUrl: user?.avatarUrl || "",
-    bannerUrl: user?.bannerUrl || "",
-    themeColor: user?.themeColor || "#2563eb",
-  }));
-  const [editProfileOpen, setEditProfileOpen] = useState(false);
-  const [profileDraft, setProfileDraft] = useState(() => ({
-    name: user?.name || "Usuario",
-    avatarUrl: user?.avatarUrl || "",
-    bannerUrl: user?.bannerUrl || "",
-    themeColor: user?.themeColor || "#2563eb",
-  }));
-  const [profileBusy, setProfileBusy] = useState(false);
-  const avatarInputRef = useRef(null);
-  const bannerInputRef = useRef(null);
-
-  useEffect(() => {
-    setProfile((p) => ({
-      ...p,
-      name: user?.name || "Usuario",
-      email: user?.email || "",
-      avatarUrl: user?.avatarUrl || p.avatarUrl || "",
-      bannerUrl: user?.bannerUrl || p.bannerUrl || "",
-      themeColor: user?.themeColor || p.themeColor || "#2563eb",
-    }));
-    setProfileDraft((d) => ({
-      ...d,
-      name: user?.name || d.name || "Usuario",
-      avatarUrl: user?.avatarUrl || d.avatarUrl || "",
-      bannerUrl: user?.bannerUrl || d.bannerUrl || "",
-      themeColor: user?.themeColor || d.themeColor || "#2563eb",
-    }));
-  }, [user?.name, user?.email, user?.avatarUrl, user?.bannerUrl, user?.themeColor]);
-
-
-  const [editingId, setEditingId] = useState(null);
-  const [draft, setDraft] = useState({
-    title: "",
-    price: "",
-    stock: "",
-    category: "",
-    subcategory: "",
-    condition: "",
-    location: "",
-    description: "",
-    sku: "",
-    imageUrl: "",
-  });
+  const profile = user;
+  const [editor, open] = useState(null);
   const [busyId, setBusyId] = useState(null);
-
-  const openEdit = (p) => {
-    const normalized = normalizeCategory(p.category, p.subcategory);
-    setEditingId(p.id);
-    setDraft({
-      title: p.title || "",
-      price: p.price === undefined || p.price === null ? "" : String(euroToFcfa(p.price)),
-      stock: p.stock === undefined || p.stock === null ? "" : String(p.stock),
-      category: normalized.category,
-      subcategory: normalized.subcategory,
-      condition: p.condition || "Como nuevo",
-      location: p.location || "",
-      description: p.description || "",
-      sku: p.sku || "",
-      imageUrl: p.imageUrl || (Array.isArray(p.imageUrls) && p.imageUrls[0]) || "",
-    });
-  };
-
-  const closeEdit = () => {
-    setEditingId(null);
-  };
-
-  const doRefresh = async () => {
-    if (token && user?.id) await refreshData(token, user);
-  };
-
-  const openProfileEdit = () => {
-    setProfileDraft({
-      name: profile.name || "Usuario",
-      avatarUrl: profile.avatarUrl || "",
-      bannerUrl: profile.bannerUrl || "",
-      themeColor: profile.themeColor || "#2563eb",
-    });
-    setEditProfileOpen(true);
-  };
-
-  const saveProfile = async () => {
-    if (!token) return;
-    setProfileBusy(true);
-    try {
-      const payload = {
-        name: String(profileDraft.name || "").trim(),
-        avatarUrl: profileDraft.avatarUrl ? String(profileDraft.avatarUrl).trim() : null,
-        bannerUrl: profileDraft.bannerUrl ? String(profileDraft.bannerUrl).trim() : null,
-        themeColor: profileDraft.themeColor ? String(profileDraft.themeColor).trim() : null,
-      };
-      if (!payload.name) throw new Error("Indica un nombre para tu perfil.");
-      const data = await updateMyProfile(token, payload);
-      const u = data?.user;
-      if (u) {
-        const next = {
-          name: u.name || payload.name || "Usuario",
-          email: profile.email,
-          avatarUrl: u.avatarUrl || "",
-          bannerUrl: u.bannerUrl || "",
-          themeColor: u.themeColor || payload.themeColor || "#2563eb",
-        };
-        setProfile(next);
-        setEditProfileOpen(false);
-        await doRefresh();
-      }
-    } catch (err) {
-      alert(err.message || "Error al guardar el perfil");
-    } finally {
-      setProfileBusy(false);
-    }
+  const close = () => open(null);
+  const openProfileEdit = () => open({mode:"profile"});
+  const doRefresh = () => refreshData(token,user);
+  const saveProfile = async payload => {
+    await updateMyProfile(token,payload);
+    await doRefresh();
+    close();
   };
 
   const initials = useMemo(() => {
@@ -183,40 +72,6 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
     return (a + b).toUpperCase();
   }, [profile?.name]);
 
-  const saveEdit = async () => {
-    if (!editingId || busyId) return;
-    setBusyId(editingId);
-    try {
-      const amount = validateListing(draft);
-      const property = draft.category === "Inmuebles";
-      const payload = {
-        title: String(draft.title || "").trim(),
-        price: fcfaToEuro(amount),
-        stock: property || draft.stock === "" ? null : Number(draft.stock),
-        category: String(draft.category || "Otros").trim() || "Otros",
-        subcategory: String(draft.subcategory || "").trim() || null,
-        condition: property ? "Inmueble" : String(draft.condition || "Como nuevo").trim() || "Como nuevo",
-        location: String(draft.location || "").trim() || null,
-        description: String(draft.description || "").trim() || null,
-        sku: property ? null : String(draft.sku || "").trim() || null,
-        imageUrl: String(draft.imageUrl || "").trim() || null,
-      };
-      const original = list.find(product => product.id === editingId);
-      if (original && payload.imageUrl !== (original.imageUrl || null)) {
-        const otherImages = (original.imageUrls || []).filter(url => url && url !== original.imageUrl);
-        payload.imageUrls = [...new Set([payload.imageUrl, ...otherImages].filter(Boolean))];
-        payload.imageUrl = payload.imageUrls[0] || null;
-      }
-      await updateProduct(editingId, token, payload);
-      await doRefresh();
-      closeEdit();
-    } catch (error) {
-      alert(error.message || "No se pudo guardar el anuncio.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   const removeOne = async (id) => {
     const ok = window.confirm("¿Eliminar este producto? Esta acción no se puede deshacer.");
     if (!ok) return;
@@ -224,7 +79,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
     try {
       await deleteProduct(id, token);
       await doRefresh();
-      if (editingId === id) closeEdit();
+
     } catch (error) {
       alert(error.message || "No se pudo eliminar el anuncio.");
     } finally {
@@ -307,7 +162,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
         </button>
       </div>
 
-      <div className="pf-section">
+      <div className="pf-section" ref={productsSection}>
         <div className="pf-section-head">
           <div>
             <div className="pf-section-title">Mis productos</div>
@@ -334,14 +189,16 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                       <div className="pf-product-price">{listingPrice(p)}</div>
                     </div>
                     <div className="pf-product-tags">
+                      {publishedId === p.id && <span className="pf-tag" role="status">Anuncio publicado{state?.draftRemoved === false && " · No se pudo borrar el borrador local"}</span>}
                       <span className="pf-tag">{catLabel}</span>
                       {p.category !== "Inmuebles" && <span className="pf-tag muted">{p.condition || "Como nuevo"}</span>}
                       {p.category === "Inmuebles" && p.subcategory === "Viviendas en alquiler" && <span className="pf-tag muted">Alquiler / mes</span>}
                     </div>
                     <div className="pf-product-actions">
-                      <button className="pf-mini" type="button" disabled={busyId === p.id} onClick={() => openEdit(p)}>
+                      <button className="pf-mini" type="button" disabled={busyId === p.id} onClick={() => open({mode:"listing",product:{...p,...normalized}})}>
                         <Pencil size={16} /> Editar
                       </button>
+                      <button className="pf-mini" onClick={()=>open({mode:"quick",product:p})}><Zap size={16}/>Precio{p.category==="Inmuebles"?"":" y stock"}</button>
                       <button className="pf-mini" type="button" disabled={busyId === p.id} onClick={() => navigate(`/promote?productId=${encodeURIComponent(p.id)}`)}>
                         <StoreIcon size={16} /> Promocionar
                       </button>
@@ -350,88 +207,6 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
                       </button>
                     </div>
 
-                    {editingId === p.id ? (
-                      <div className="pf-editor">
-                        <div className="pf-grid2">
-                          <div className="pf-field">
-                            <div className="pf-label">Título</div>
-                            <input className="pf-input" value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
-                          </div>
-                          <div className="pf-field">
-                            <div className="pf-label">{isMonthlyRent(draft) ? "Alquiler mensual" : "Precio"} (FCFA)</div>
-                            <input className="pf-input" value={draft.price} onChange={(e) => setDraft((d) => ({ ...d, price: e.target.value }))} inputMode="decimal" />
-                          </div>
-                        </div>
-
-                        {draft.category !== "Inmuebles" && <div className="pf-grid2">
-                          <div className="pf-field">
-                            <div className="pf-label">Stock</div>
-                            <input className="pf-input" value={draft.stock} onChange={(e) => setDraft((d) => ({ ...d, stock: e.target.value }))} inputMode="numeric" />
-                          </div>
-                          <div className="pf-field">
-                            <div className="pf-label">SKU</div>
-                            <input className="pf-input" value={draft.sku} onChange={(e) => setDraft((d) => ({ ...d, sku: e.target.value }))} />
-                          </div>
-                        </div>}
-
-                        <div className="pf-grid2">
-                          <div className="pf-field">
-                            <div className="pf-label">Categoría</div>
-                            <select
-                              className="pf-input"
-                              value={draft.category}
-                              onChange={(e) => {
-                                const next = e.target.value;
-                                setDraft((d) => ({ ...d, category: next || "Otros", subcategory: "", condition: d.condition === "Inmueble" ? "Como nuevo" : d.condition }));
-                              }}
-                            >
-                              {categories.map((c) => (
-                                <option key={c} value={c}>
-                                  {c}
-                                </option>
-                              ))}
-                            </select>
-                            <select className="pf-input" value={draft.subcategory} onChange={(e) => setDraft((d) => ({ ...d, subcategory: e.target.value }))}>
-                              <option value="">{draft.category === "Inmuebles" ? "Selecciona un tipo" : "Sin subcategoría"}</option>
-                              {(subcategoryMap[draft.category] || []).map((s) => (
-                                <option key={s} value={s}>
-                                  {s}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          {draft.category !== "Inmuebles" && <div className="pf-field">
-                            <div className="pf-label">Condición</div>
-                            <input className="pf-input" value={draft.condition} onChange={(e) => setDraft((d) => ({ ...d, condition: e.target.value }))} />
-                          </div>}
-                        </div>
-
-                        <div className="pf-grid2">
-                          <div className="pf-field">
-                            <div className="pf-label">Ubicación{draft.category === "Inmuebles" ? " (obligatoria)" : ""}</div>
-                            <input className="pf-input" value={draft.location} onChange={(e) => setDraft((d) => ({ ...d, location: e.target.value }))} />
-                          </div>
-                          <div className="pf-field">
-                            <div className="pf-label">URL imagen</div>
-                            <input className="pf-input" value={draft.imageUrl} onChange={(e) => setDraft((d) => ({ ...d, imageUrl: e.target.value }))} />
-                          </div>
-                        </div>
-
-                        <div className="pf-field">
-                          <div className="pf-label">Descripción</div>
-                          <textarea className="pf-textarea" value={draft.description} onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))} />
-                        </div>
-
-                        <div className="pf-editor-actions">
-                          <button className="pf-mini primary" type="button" disabled={busyId === p.id} onClick={saveEdit}>
-                            <Save size={16} /> Guardar
-                          </button>
-                          <button className="pf-mini" type="button" disabled={busyId === p.id} onClick={closeEdit}>
-                            <X size={16} /> Cancelar
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
                   </div>
                 </div>
               );
@@ -440,116 +215,11 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
         )}
       </div>
 
-      {editProfileOpen ? (
-        <div className="pf-modal" role="dialog" aria-modal="true">
-          <button className="pf-modal-backdrop" type="button" onClick={() => setEditProfileOpen(false)} aria-label="Cerrar" />
-          <div className="pf-modal-sheet">
-            <div className="pf-modal-head">
-              <div className="pf-modal-title">Personalizar perfil</div>
-              <button className="pf-modal-close" type="button" onClick={() => setEditProfileOpen(false)} aria-label="Cerrar">
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="pf-modal-body">
-              <div className="pf-field">
-                <div className="pf-label">Nombre</div>
-                <input className="pf-input" value={profileDraft.name} onChange={(e) => setProfileDraft((d) => ({ ...d, name: e.target.value }))} />
-              </div>
-
-              <div className="pf-field">
-                <div className="pf-label">Color principal</div>
-                <div className="pf-color-row">
-                  <input type="color" value={profileDraft.themeColor || "#2563eb"} onChange={(e) => setProfileDraft((d) => ({ ...d, themeColor: e.target.value }))} />
-                  <input className="pf-input" value={profileDraft.themeColor || ""} onChange={(e) => setProfileDraft((d) => ({ ...d, themeColor: e.target.value }))} placeholder="#2563eb" />
-                </div>
-              </div>
-
-              <div className="pf-field">
-                <div className="pf-label">Avatar</div>
-                <div className="pf-media-row">
-                  <div className="pf-media-preview" style={profileDraft.avatarUrl ? { backgroundImage: `url(${profileDraft.avatarUrl})` } : {}}>
-                    {!profileDraft.avatarUrl ? <span>{initials}</span> : null}
-                  </div>
-                  <div className="pf-media-actions">
-                    <button className="pf-mini" type="button" onClick={() => avatarInputRef.current?.click?.()}>
-                      <Camera size={16} /> Subir
-                    </button>
-                    <button className="pf-mini" type="button" onClick={() => setProfileDraft((d) => ({ ...d, avatarUrl: "" }))}>
-                      <X size={16} /> Quitar
-                    </button>
-                  </div>
-                </div>
-                <input className="pf-input" value={profileDraft.avatarUrl} onChange={(e) => setProfileDraft((d) => ({ ...d, avatarUrl: e.target.value }))} placeholder="URL del avatar (opcional)" />
-                <input
-                  ref={avatarInputRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: "none" }}
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!f) return;
-                    setProfileBusy(true);
-                    try {
-                      const url = await uploadStoreMedia(f, { folder: "profile/avatar" });
-                      setProfileDraft((d) => ({ ...d, avatarUrl: url }));
-                    } catch (err) {
-                      alert(err.message || "Error al subir la imagen");
-                    } finally {
-                      setProfileBusy(false);
-                    }
-                  }}
-                />
-              </div>
-
-              <div className="pf-field">
-                <div className="pf-label">Banner</div>
-                <div className="pf-media-row">
-                  <div className="pf-banner-preview" style={profileDraft.bannerUrl ? { backgroundImage: `url(${profileDraft.bannerUrl})` } : {}}>
-                    {!profileDraft.bannerUrl ? <span>Banner</span> : null}
-                  </div>
-                  <div className="pf-media-actions">
-                    <button className="pf-mini" type="button" onClick={() => bannerInputRef.current?.click?.()}>
-                      <Camera size={16} /> Subir
-                    </button>
-                    <button className="pf-mini" type="button" onClick={() => setProfileDraft((d) => ({ ...d, bannerUrl: "" }))}>
-                      <X size={16} /> Quitar
-                    </button>
-                  </div>
-                </div>
-                <input className="pf-input" value={profileDraft.bannerUrl} onChange={(e) => setProfileDraft((d) => ({ ...d, bannerUrl: e.target.value }))} placeholder="URL del banner (opcional)" />
-                <input
-                  ref={bannerInputRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: "none" }}
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!f) return;
-                    setProfileBusy(true);
-                    try {
-                      const url = await uploadStoreMedia(f, { folder: "profile/banner" });
-                      setProfileDraft((d) => ({ ...d, bannerUrl: url }));
-                    } catch (err) {
-                      alert(err.message || "Error al subir el banner");
-                    } finally {
-                      setProfileBusy(false);
-                    }
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="pf-modal-footer">
-              <button className="pf-save" type="button" disabled={profileBusy} onClick={saveProfile}>
-                <Save size={18} /> Guardar cambios
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {editor && <Sheet close={close} label="Editar">
+        {editor.mode==="profile" && <ProfileEditor profile={profile} close={close} save={saveProfile}/>}
+        {editor.mode==="listing" && <Publish item={editor.product} user={user} close={close} onCreated={doRefresh}/>}
+        {editor.mode==="quick" && <QuickEdit product={editor.product} close={close} refresh={doRefresh}/>}
+      </Sheet>}
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetchMyPromotions, fetchPromotionConfig, requestProductPromotion } from "../services/api";
-import { listingPrice } from "../services/catalog";
-import { euroPriceLabel } from "../services/format";
+import {Editor} from "../components/Editor";
+import {ItemChoice} from "../components/ShopEditor";
+import { priceLabel } from "../services/format";
 
 const hoursLabel = (h) => {
   const n = Number(h);
@@ -24,13 +25,6 @@ export default function PromoteProductPage({ token, myProducts }) {
   const [error, setError] = useState("");
   const [config, setConfig] = useState(null);
   const [promos, setPromos] = useState([]);
-  const [productId, setProductId] = useState(defaultProductId);
-  const [promotionType, setPromotionType] = useState("home");
-  const [saving, setSaving] = useState(false);
-
-  const products = Array.isArray(myProducts) ? myProducts : [];
-  const selectedProduct = useMemo(() => products.find((p) => String(p.id) === String(productId)) || null, [products, productId]);
-
   const load = async () => {
     if (!token) return;
     setLoading(true);
@@ -50,110 +44,17 @@ export default function PromoteProductPage({ token, myProducts }) {
     load();
   }, [token]);
 
-  useEffect(() => {
-    if (!productId && products.length) setProductId(String(products[0].id));
-  }, [products.length]);
-
-  const pricing = config?.pricing || {};
-  const plan = pricing[promotionType] || null;
-  const price = plan?.priceCents ? euroPriceLabel((Number(plan.priceCents) || 0) / 100) : "—";
-  const duration = plan?.durationHours ? hoursLabel(plan.durationHours) : "—";
-
-  const submit = async () => {
-    if (!token) return;
-    if (!selectedProduct) {
-      setError("Selecciona un producto.");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const payload = {
-        productId: selectedProduct.id,
-        promotionType,
-        category: promotionType === "category" ? (selectedProduct.category || "Otros") : undefined,
-      };
-      await requestProductPromotion(token, payload);
-      await load();
-      navigate("/profile");
-    } catch (e) {
-      setError(e?.message || "No se pudo solicitar la promoción");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (!token) {
-    return (
-      <div className="view-container">
-        <h2>Promocionar</h2>
-        <div className="empty-state">Inicia sesión para promocionar productos.</div>
-      </div>
-    );
+  async function submit(product,promotionType){
+    await requestProductPromotion(token,{
+      productId:product.id,promotionType,
+      category:promotionType==="category" ? product.category || "Otros" : undefined
+    });
+    navigate("/profile");
   }
-
-  return (
-    <div className="view-container">
-      <h2>Promocionar producto</h2>
-      <div className="empty-state" style={{ textAlign: "left" }}>
-        Elige un producto y una promoción para aumentar su visibilidad.
-      </div>
-
-      {error ? <div className="msg">{error}</div> : null}
-      {loading ? <div className="empty-state">Cargando…</div> : null}
-
-      <div className="store-block" style={{ marginTop: 12 }}>
-        <div className="store-block-head">
-          <h3>Producto</h3>
-          <p>Selecciona cuál quieres destacar.</p>
-        </div>
-        <div className="store-field">
-          <label>Mis productos</label>
-          <select value={productId} onChange={(e) => setProductId(e.target.value)} style={{ height: 48, borderRadius: 16, padding: "0 14px" }}>
-            {products.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {`${p.title} · ${listingPrice(p)}`}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="store-block" style={{ marginTop: 12 }}>
-        <div className="store-block-head">
-          <h3>Tipo de promoción</h3>
-          <p>Máximo 2–3 destacados por sección.</p>
-        </div>
-        <div className="store-color-grid" style={{ gridTemplateColumns: "1fr", marginTop: 10 }}>
-          <label className="admin-check" style={{ justifyContent: "space-between" }}>
-            <span>Home</span>
-            <input type="radio" name="promoType" checked={promotionType === "home"} onChange={() => setPromotionType("home")} />
-          </label>
-          <label className="admin-check" style={{ justifyContent: "space-between" }}>
-            <span>Categorías</span>
-            <input type="radio" name="promoType" checked={promotionType === "category"} onChange={() => setPromotionType("category")} />
-          </label>
-          <label className="admin-check" style={{ justifyContent: "space-between" }}>
-            <span>Buscador</span>
-            <input type="radio" name="promoType" checked={promotionType === "search"} onChange={() => setPromotionType("search")} />
-          </label>
-          <label className="admin-check" style={{ justifyContent: "space-between" }}>
-            <span>Boost (temporal)</span>
-            <input type="radio" name="promoType" checked={promotionType === "boost"} onChange={() => setPromotionType("boost")} />
-          </label>
-        </div>
-        <div className="store-preview-hint" style={{ marginTop: 10 }}>
-          {`Precio: ${price} · Duración: ${duration}`}
-        </div>
-      </div>
-
-      <div className="store-cta">
-        <button className="primary-btn store-cta-btn" type="button" disabled={saving} onClick={submit}>
-          {saving ? "Procesando…" : "Pagar y destacar"}
-        </button>
-        <div className="store-cta-hint">Pago/activación: pendiente de aprobación del admin.</div>
-      </div>
-
+  if(!token || loading || error)return <div className="empty-state">{!token?"Inicia sesión":error || "Cargando…"}</div>;
+  return (<div className="view-container">
+    {config?.enabled===false ? <p>Promociones no disponibles.</p> :
+      <PromotionEditor products={myProducts || []} config={config} initialId={defaultProductId} close={()=>navigate("/profile")} save={submit}/>}
       <div className="store-block" style={{ marginTop: 18 }}>
         <div className="store-block-head">
           <h3>Mis promociones</h3>
@@ -173,5 +74,32 @@ export default function PromoteProductPage({ token, myProducts }) {
       </div>
     </div>
   );
+}
+
+export function PromotionEditor({products,config,initialId,close,save,demo}){
+  const [id,select]=useState(initialId);
+  const [type,choose]=useState("home");
+  const product=products.find(p=>String(p.id)===String(id));
+  const names={home:"Inicio",category:"Categoría",search:"Buscador",boost:"Impulso temporal"};
+  const pricing=config?.pricing || {};
+  function validate(step){
+    if(!product)throw Error("Elige un anuncio.");
+    if(step && !pricing[type])throw Error("Elige una promoción disponible.");
+  }
+  return <Editor title="Destacar anuncio" labels={["Anuncio","Tipo","Resumen"]} {...{close,demo,validate}}
+    save={()=>save(product,type)} action="Solicitar revisión">
+    {(step,go)=><>
+      {!products.length && <p>No tienes anuncios para destacar.</p>}
+      {(step?[product].filter(Boolean):products).map(p=><ItemChoice key={p.id} product={p} selected={p===product} onClick={()=>step?go(0):select(p.id)}/>)}
+      {!!step && Object.entries(names).map(([key,name])=>{
+        const plan=pricing[key];
+        if(!plan || (step===2 && key!==type))return null;
+        return <button className="mq-choice" key={key} aria-pressed={type===key} onClick={()=>step===2?go(1):choose(key)}>
+          <span>{name}<small>{hoursLabel(plan.durationHours)}</small></span>{priceLabel(plan.priceCents/100)}
+        </button>;
+      })}
+      {step===2 && <p>La solicitud queda pendiente de aprobación. No se realizará ningún cobro ahora.</p>}
+    </>}
+  </Editor>;
 }
 

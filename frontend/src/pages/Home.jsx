@@ -160,12 +160,10 @@ function CatalogDialog({ mode, close, choose, categories, activeCategory, filter
               <label>Hasta (FCFA)<input name="max" type="number" inputMode="numeric" min="0" placeholder="Sin límite" value={draft.max} onChange={update}/></label>
             </div>
             {invalid ? <span role="alert">El mínimo no puede superar el máximo.</span> : null}
-            {activeCategory !== "Inmuebles" && <label>Estado
-              <select name="condition" value={draft.condition} onChange={update}>
-                <option value="">Cualquier estado</option>
-                {[...new Set(products.map(p => p.condition).filter(Boolean))].map(name => <option key={name}>{name}</option>)}
-              </select>
-            </label>}
+            {activeCategory !== "Inmuebles" && <div role="group" aria-label="Estado"><strong>Estado</strong>
+              <div className="mq-options">{["",...new Set(products.map(p=>p.condition).filter(Boolean))].map(name=>
+                <button key={name} type="button" aria-pressed={draft.condition===name} onClick={()=>setDraft({...draft,condition:name})}>{name||"Todos"}</button>)}</div>
+            </div>}
             <div className="market-heading">
               <button type="button" className="market-more" onClick={() => setDraft({...initialFilters, order: filters.order})}>Limpiar</button>
               <button className="market-primary" disabled={Boolean(invalid)}>Ver {count} {count === 1 ? "resultado" : "resultados"}</button>

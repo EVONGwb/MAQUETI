@@ -1,0 +1,40 @@
+.mq-sheet{position:fixed;inset:0;margin:auto;padding:0;width:min(100%,620px);max-width:100%;max-height:94dvh;border:0;border-radius:16px;background:white;color:var(--ink);overscroll-behavior:contain}
+.mq-sheet::backdrop{background:#07183099}
+body:has(.mq-sheet[open]){overflow:hidden}
+.mq-editor .pub-fields{padding:10px 0}
+.mq-editor h2,.mq-editor p{margin:0;overflow-wrap:anywhere}
+.mq-editor h2{font-size:21px}
+.mq-identity{text-align:center;border:1px solid var(--line);border-radius:14px;overflow:hidden;padding-bottom:16px}
+.mq-identity>div{height:124px;background:var(--identity)}
+.mq-identity>span{display:grid;place-items:center;margin:-40px auto 8px;width:80px;height:80px;position:relative;background:var(--identity);border-radius:50%;border:4px solid white;color:white;overflow:hidden;font-size:30px}
+.mq-identity img{width:100%;height:100%;object-fit:cover;min-height:0}
+.mq-identity h2{color:var(--ink);text-decoration:underline 3px var(--identity);text-underline-offset:4px}
+.mq-shop.street .mq-identity{text-transform:uppercase;text-align:left;padding-inline:10px}
+.mq-shop.minimal .mq-identity>div{height:70px}
+.mq-colors,.mq-counter{display:flex;align-items:center;gap:6px;margin-top:8px}
+.mq-colors :is(button,label){border-radius:50%;width:min(11%,38px);aspect-ratio:1;border:1px solid #ccd6e4;position:relative;place-items:center}
+.pub-fields .mq-pick{display:flex;position:relative;align-items:center;justify-content:center;text-align:center;padding:12px 4px;color:var(--blue);background:#eff6ff;border-radius:10px;font-size:14px}
+.mq-colors label input,.mq-pick input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
+.mq-pick:focus-within,.mq-colors label:focus-within{outline:2px solid var(--blue)}
+.mq-counter button{background:#edf5ff;color:var(--blue);border-radius:10px;padding:10px}
+.mq-counter input{text-align:center}
+.pub .mq-choice,.mq-lab>button{display:flex;align-items:center;text-align:left;padding:10px;gap:12px;border:1px solid #dae2ed;border-radius:12px;background:white;width:100%;color:var(--ink)}
+.mq-choice img{width:56px;height:56px;object-fit:cover;border-radius:8px}
+.mq-choice span,.mq-lab>button span{flex:1;overflow-wrap:anywhere}
+.mq-choice small,.mq-tiles small,.mq-lab>button small{display:block;color:var(--subtle);margin-top:4px;font-weight:500}
+.mq-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:13px;overflow-wrap:anywhere}
+.mq-tiles img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+.mq-lab{width:min(92%,520px);margin:32px auto;display:grid;gap:12px}
+.mq-lab>button{padding:16px;font-size:16px;font-weight:700}
+.mq-lab>button svg{color:var(--blue)}
+.mq-lab>button:hover{border-color:var(--blue)}
+.pf-product-actions{flex-wrap:wrap}
+@media(max-width:620px){.mq-sheet{height:100dvh;max-height:100dvh;border-radius:0}.mq-editor .pub-steps button{flex-direction:column;flex:1;font-size:12px}.mq-editor .pub-steps button:after{display:none}}
+.mq-stage{display:block;color:var(--blue);font-size:14px;grid-column:1/-1;margin:10px 0}
+.mq-options{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.mq-options button{background:white;border:1px solid #ccd6e4;border-radius:20px;padding:9px 14px;color:var(--ink);font-weight:600}
+.mq-options button[aria-pressed=true],.mq-options button:hover{background:#edf5ff;border-color:var(--blue);color:var(--blue)}
+.admin-form .admin-field :is(input,select,textarea):focus{outline:2px solid var(--blue);outline-offset:2px}
+.mq-identity>span img{background:white}
+.mq-identity h2{margin-bottom:8px}
+.mq-colors :is(button,label){flex-shrink:0}
