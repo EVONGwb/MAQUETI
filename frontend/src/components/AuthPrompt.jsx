@@ -97,6 +97,7 @@ export default function AuthPrompt({ initialMode, message, onClose, error, clear
         </div>
         {login && !feedback.notice && <p>{message}</p>}
         {register && <p>Si ya usabas MAQUETI, confirma el mismo correo para recuperar tus anuncios y tu tienda.</p>}
+        {(login || register) && <LegalLinks />}
         {feedback.notice && <p role="status">{feedback.notice}</p>}
         {mode === "done" ? <button className="market-primary" type="button" onClick={onClose}>Continuar</button> : <>
         <form className="filter-fields" key={mode} onSubmit={event => {
@@ -138,3 +139,4 @@ export default function AuthPrompt({ initialMode, message, onClose, error, clear
     </dialog>
   );
 }
+import LegalLinks from "./LegalLinks";

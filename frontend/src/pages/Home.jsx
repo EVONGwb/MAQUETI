@@ -314,8 +314,10 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
           </div>}
       </section>
       {home && !filtered && <Stores />}
+      {home && <LegalLinks />}
       {dialog && <CatalogDialog mode={dialog} close={() => setDialog("")} categories={categories} choose={choose} activeCategory={activeCategory}
         filters={filters} cities={cities} products={scopedProducts} search={search} apply={value => {setFilters(value); setDialog("");}}/>}
     </main>
   );
 }
+import LegalLinks from "../components/LegalLinks";
