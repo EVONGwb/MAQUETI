@@ -26,6 +26,8 @@ set maqueti.test_storage='mock';`);
     console.log("Account closure tests passed");
     await db.exec(fs.readFileSync(path.join(__dirname, "editors.local.sql"), "utf8"));
     console.log("Editor tests passed");
+    await db.exec(fs.readFileSync(path.join(__dirname, "audit.local.sql"), "utf8"));
+    console.log("Audit tests passed");
   } finally {
     await db.close();
   }

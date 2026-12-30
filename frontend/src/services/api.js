@@ -230,7 +230,7 @@ export const updateProduct = async (id, _token, payload) => {
   return { product: mapProduct(data) };
 };
 export const deleteProduct = async (id) => {
-  const { error } = await requireSupabase().from("products").delete().eq("id", Number(id));
+  const { error } = await requireSupabase().from("products").delete().eq("id", Number(id)).select("id").single();
   fail(error, "Error eliminando producto");
   return { success: true };
 };
@@ -447,13 +447,13 @@ export const adminUpdateAd = async (id, _token, payload) => {
   return { ad: mapAd(data) };
 };
 export const adminDeleteAd = async (id) => {
-  const { error } = await requireSupabase().from("ad_campaigns").delete().eq("id", Number(id));
+  const { error } = await requireSupabase().from("ad_campaigns").delete().eq("id", Number(id)).select("id").single();
   fail(error, "Error eliminando publicidad");
   return { success: true };
 };
 export const adminFetchAudit = async (_token, options = {}) => {
   const pg = pageQuery(options);
-  let query = requireSupabase().from("audit_logs").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  let query = requireSupabase().from("audit_logs").select("*", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false }).range(pg.from, pg.to);
   if (options.actorUserId) query = query.eq("actor_user_id", Number(options.actorUserId));
   if (options.action) query = query.ilike("action", `%${options.action}%`);
   if (options.entityType) query = query.eq("entity_type", options.entityType);
