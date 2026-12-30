@@ -59,10 +59,7 @@
   color: var(--blue);
   line-height: 1;
 }
-.wordmark span { position: relative; display: grid; place-items: center; transform: rotate(-8deg); }
-.wordmark svg { fill: currentColor; }
-.wordmark svg path { stroke: currentColor; }
-.wordmark b { position: absolute; color: white; font-size: 17px; font-weight: 1000; bottom: 4px; }
+.wordmark img { display: block; flex: none; object-fit: contain; }
 .market-city, .market-tools label {
   display: inline-flex;
   position: relative;
@@ -403,7 +400,6 @@
 }
 
 .marketplace .market-header .wordmark { color: var(--blue); }
-.wordmark svg path:nth-child(2) { fill: none; }
 .market-dialog, .access-dialog {
   width: min(460px, calc(100% - 30px));
   max-height: 88dvh;
@@ -487,8 +483,7 @@
   .marketplace { --gutter: 16px; }
   .market-header { display: grid; grid-template-columns: auto 1fr auto; min-height: 0; gap: 8px; padding: 9px 0 12px; }
   .market-header .wordmark { font-size: 20px; gap: 4px; }
-  .wordmark span { width: 31px; }
-  .wordmark b { font-size: 15px; bottom: 3px; }
+  .wordmark img { width: 40px; height: 40px; }
   .market-search { grid-column: 1/-1; grid-row: 2; height: 44px; padding-left: 15px; }
   .marketplace .market-search .search-go { height: 34px; width: 34px; }
   .market-header .market-city { justify-self: center; font-size: 12px; gap: 4px; min-width: 0; height: 36px; }

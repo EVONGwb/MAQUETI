@@ -8,7 +8,7 @@ export default function AdminShell({ active, user, onLogout, title, subtitle, ch
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="admin-brand" onClick={() => navigate("/admin")} role="button" tabIndex={0}>
-          <div className="admin-badge">M</div>
+          <img className="admin-badge" src="/pwa-192.png" alt="" width="44" height="44" />
           <div>
             <div className="admin-brand-title">MAQUETI</div>
             <div className="admin-brand-subtitle">Panel Admin</div>

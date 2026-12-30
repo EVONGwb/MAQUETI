@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, ChevronDown, Clock, Compass, Heart, MapPin, MessageCircle, Plus, Search, ShoppingBag, Store, UserRound, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Clock, Compass, Heart, MapPin, MessageCircle, Plus, Search, Store, UserRound, X } from "lucide-react";
 import { resolveImageSrc } from "../services/api";
 import { listingPrice, matchesProduct } from "../services/catalog";
 
@@ -42,7 +42,7 @@ export default function GlobalSearchHeader({ search, setSearch, products, resetC
     <header className="market-bar">
       <div className="market-width market-header">
         <Link className="wordmark" to="/" aria-label="MAQUETI, inicio" onClick={resetCatalog}>
-          <span aria-hidden="true"><ShoppingBag size={38} strokeWidth={2.2} /><b>M</b></span>MAQUETI
+          <img src="/pwa-192.png" alt="" width="50" height="50" />MAQUETI
         </Link>
         <label className="market-city">
           {city ? <MapPin size={17} /> : <span className="gq-flag" aria-hidden="true">🇬🇶</span>}
