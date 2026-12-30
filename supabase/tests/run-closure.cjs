@@ -28,6 +28,11 @@ set maqueti.test_storage='mock';`);
     console.log("Editor tests passed");
     await db.exec(fs.readFileSync(path.join(__dirname, "audit.local.sql"), "utf8"));
     console.log("Audit tests passed");
+    if (process.argv.includes("--marketplace")) {
+      console.time("200 simulated profiles");
+      await db.exec(fs.readFileSync(path.join(__dirname, "marketplace.local.sql"), "utf8"));
+      console.timeEnd("200 simulated profiles");
+    }
   } finally {
     await db.close();
   }

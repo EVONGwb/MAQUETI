@@ -254,6 +254,10 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
     return list;
   }, [products, search, activeCategory, filters, saved, favorites, promoted, scopedProducts]);
 
+  const [visible, setVisible] = useState(30);
+  const scope = JSON.stringify([search,activeCategory,filters,saved,propertyType?.id]);
+  useEffect(() => setVisible(30), [scope]);
+
   const choose = name => {
     setDialog("");
     setActiveCategory(name);
@@ -301,7 +305,7 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
           <button onClick={() => {resetCatalog(); if (propertyType) navigate("/explore", {replace: true});}}>Limpiar todo</button>
         </div>}
         {chatError && <p role="alert">{chatError}</p>}
-        {loading || results.length ? <MarketGrid products={results} loading={loading} favorites={favorites} toggleFavorite={toggleFavorite} contact={contact} user={user}/> :
+        {loading || results.length ? <MarketGrid products={results.slice(0,visible)} loading={loading} favorites={favorites} toggleFavorite={toggleFavorite} contact={contact} user={user}/> :
           <div className="market-empty">
             {saved ? <Heart size={34}/> : <SearchX size={34}/>}
             <h3>{error ? "No se pudo cargar el catálogo" : saved ? "Aún no tienes favoritos" : propertyType && !scopedProducts.length ? "Aún no hay " + propertyType.label.toLowerCase() : "No hay resultados con estos filtros"}</h3>
@@ -310,6 +314,8 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
               propertyType ? <button className="market-primary" type="button" onClick={() => publishProperty(propertyType)}><Plus size={18}/>Publicar el primer anuncio</button> :
               <Link className="market-more" to="/explore" onClick={resetCatalog}>Ver todos los productos <ArrowRight size={17}/></Link>}
           </div>}
+        {!loading && results.length > visible && <button className="market-more" type="button"
+          onClick={()=>setVisible(n=>n+30)}>Ver más productos ({visible} de {results.length})</button>}
       </section>
       {home && !filtered && <Stores />}
       {home && <LegalLinks />}

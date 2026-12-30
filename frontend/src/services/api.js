@@ -106,11 +106,32 @@ const currentProfileId = async () => {
   if (!user?.id) throw new Error("Verifica tu correo para activar el perfil migrado.");
   return user.id;
 };
+// Bound request URLs even when the catalog contains hundreds of sellers.
+async function byIds(table, columns, ids, fallback) {
+  const rows = [];
+  for (let start = 0; start < ids.length; start += 75) {
+    const {data, error} = await requireSupabase().from(table).select(columns).in("id", ids.slice(start, start + 75));
+    fail(error, fallback);
+    rows.push(...data);
+  }
+  return rows;
+}
+
+async function allPages(query, fallback) {
+  const rows = new Map();
+  const size = 400;
+  for (let start = 0; ; start += size) {
+    const {data, error} = await query().order("id", {ascending:false}).range(start, start + size - 1);
+    fail(error, fallback);
+    for (const row of data) rows.set(row.id, row);
+    if (data.length < size) return [...rows.values()];
+  }
+}
+
 const profilesById = async (ids) => {
   const uniqueIds = [...new Set((ids || []).filter((id) => id !== undefined && id !== null).map(Number))];
   if (!uniqueIds.length) return new Map();
-  const { data, error } = await requireSupabase().from("public_profiles").select("id,name,avatar_url").in("id", uniqueIds);
-  fail(error, "No se pudieron cargar los vendedores");
+  const data = await byIds("public_profiles", "id,name,avatar_url", uniqueIds, "No se pudieron cargar los vendedores");
   return new Map((data || []).map((row) => [String(row.id), row]));
 };
 const productsWithSellers = async (rows) => {
@@ -118,16 +139,16 @@ const productsWithSellers = async (rows) => {
   return (rows || []).map((row) => mapProduct(row, sellers.get(String(row.user_id))));
 };
 const getProductsForUser = async (userId, includeAllStatuses = false) => {
-  let query = requireSupabase().from("products").select("*").eq("user_id", userId).order("created_at", { ascending: false });
-  if (!includeAllStatuses) query = query.eq("status", "published");
-  const { data, error } = await query;
-  fail(error, "No se pudieron cargar los productos");
+  const data = await allPages(() => {
+    const query = requireSupabase().from("products").select("*").eq("user_id", userId).order("created_at", {ascending:false});
+    return includeAllStatuses ? query : query.eq("status","published");
+  }, "No se pudieron cargar los productos");
   return productsWithSellers(data || []);
 };
 
 export const fetchProducts = async () => {
-  const { data, error } = await requireSupabase().from("products").select("*").eq("status", "published").order("created_at", { ascending: false });
-  fail(error, "Error cargando productos");
+  const data = await allPages(() => requireSupabase().from("products").select("*")
+    .eq("status", "published").order("created_at", {ascending:false}), "Error cargando productos");
   const products = await productsWithSellers(data || []);
   return { products, total: products.length };
 };
@@ -251,10 +272,8 @@ export const createOrGetConversation = async (productId) => {
   return { conversation: { id: existing.id, productId: existing.product_id, buyerId: existing.buyer_id, sellerId: existing.seller_id } };
 };
 const enrichConversations = async (rows) => {
-  const client = requireSupabase();
   const productIds = [...new Set((rows || []).map((row) => row.product_id))];
-  const { data: products, error } = productIds.length ? await client.from("products").select("id,title,price,image_url,image_urls,category,subcategory").in("id", productIds) : { data: [], error: null };
-  fail(error, "Error cargando productos de chat");
+  const products = await byIds("products","id,title,price,image_url,image_urls,category,subcategory",productIds,"Error cargando productos de chat");
   const productMap = new Map((products || []).map((product) => [String(product.id), product]));
   const profiles = await profilesById((rows || []).flatMap((row) => [row.buyer_id, row.seller_id]));
   return (rows || []).map((row) => mapConversation(row, productMap.get(String(row.product_id)), profiles.get(String(row.buyer_id)), profiles.get(String(row.seller_id))));
