@@ -1,3 +1,5 @@
+import {MuniSettings,MuniPayment} from "../../../components/Muni";
+import {muniAvailable,muniSummary} from "../../../services/api";
 import {useList,Pager,Back,Status} from "../AdminList";
 import React, { useEffect, useMemo, useState } from "react";
 import { adminFetchPromotions, adminGetPromotionConfig, adminPatchPromotion, adminPatchPromotionConfig } from "../../../services/api.js";
@@ -14,6 +16,8 @@ const hoursLabel = (h) => {
 };
 
 export default function PromotionsModule({ token }) {
+  const [summary,setSummary]=useState(null);
+  const [muni,setMuni]=useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -37,11 +41,13 @@ export default function PromotionsModule({ token }) {
     setLoading(true);
     setError("");
     try {
-      const [list, cfg] = await Promise.all([
+      const [list, cfg, enabled, totals] = await Promise.all([
         adminFetchPromotions(token, {...request.options, status: statusFilter || undefined, promotionType: typeFilter || undefined }),
-        adminGetPromotionConfig(token),
+        adminGetPromotionConfig(token),muniAvailable(),muniSummary(),
       ]);
       if(!request.receive(list))return;
+      setMuni(enabled);
+      setSummary(totals);
       setSelectedId(null);
       setPromotions(Array.isArray(list?.promotions) ? list.promotions : []);
       setConfig(old=>old??{
@@ -112,10 +118,13 @@ export default function PromotionsModule({ token }) {
       <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Promociones</div>
+          {summary && <div>Ingresos verificados este mes: <strong>{Number(summary.month).toLocaleString("es-GQ")} FCFA</strong>
+            <button type="button" onClick={()=>setStatusFilter("reported")}>Pagos por verificar ({summary.pending})</button></div>}
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
               <option value="">Todos los estados</option>
               <option value="pending_review">En revisión</option>
+              <option value="reported">Pagos por verificar</option>
               <option value="approved">Aprobada</option>
               <option value="active">Activo</option>
               <option value="expired">Finalizada</option>
@@ -215,9 +224,10 @@ export default function PromotionsModule({ token }) {
               <textarea maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} style={{ minHeight: 120 }} />
             </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              {selected.muni && <MuniPayment key={selected.id} p={selected} notes={notes} admin refresh={()=>load(list.page)}/>}
               {Object.entries({
                 pending_review:{approve:"Aprobar contenido",reject:"Rechazar"},
-                approved:{activate:selected.priceCents>0?"Confirmar pago y activar":"Activar gratis",cancel:"Cancelar"},
+                approved:selected.muni?.state==="reported"?{}:selected.muni||(muni&&selected.currency==="xaf"&&selected.priceCents>0)?{cancel:"Cancelar"}:{activate:selected.priceCents>0?"Confirmar pago y activar":"Activar gratis",cancel:"Cancelar"},
                 active:{pause:"Pausar",cancel:"Cancelar"},
                 paused:{resume:"Reanudar sin ampliar plazo",cancel:"Cancelar"}
               }[selected.status] || {}).map(([action,label],i)=>
@@ -247,6 +257,7 @@ export default function PromotionsModule({ token }) {
           <span role="status">{notice}</span>
         </form>
       </section>
+      <MuniSettings onSaved={setMuni}/>
     </div>
   );
 }

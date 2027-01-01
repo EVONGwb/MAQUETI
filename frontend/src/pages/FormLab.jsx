@@ -1,3 +1,4 @@
+import {MuniPayment} from "../components/Muni";
 import CampaignEditor from "./admin/modules/CampaignEditor";
 import React,{useState} from "react";
 import {UserRound,Store,Package,Tags,Megaphone,ChevronRight} from "lucide-react";
@@ -25,6 +26,13 @@ export default function FormLab(){
   const [mode,open]=useState(null);
   const close=()=>open(null);
   const props={demo:true,close,save:close};
+  if(mode==="muni")return <main className="mq-lab">
+    <strong>MAQUETI · Simulación sin pagos</strong>
+    <h1>Apartamento en Malabo</h1>
+    <p>Inicio · 48 horas</p>
+    <MuniPayment demo p={{...pricing.home,status:"approved",muni:{reference:"MQ-DEMO12345678",receiver:"000000000",beneficiary:"Cuenta de prueba",state:"reserved",expires_at:new Date(Date.now()+1800000).toISOString()}}}/>
+    <button onClick={close}>Volver</button>
+  </main>;
   if(mode==="campaign")return <CampaignEditor demo close={close} save={close}/>;
   return <main className="mq-lab">
     <strong>MAQUETI · Vista local</strong>
@@ -32,6 +40,7 @@ export default function FormLab(){
     {options.map(([Icon,name,hint],i)=><button key={name} onClick={()=>open(i)}>
       <Icon/><span>{name}<small>{hint}</small></span><ChevronRight/>
     </button>)}
+    <button onClick={()=>open("muni")}>Muni Dinero</button>
     <button onClick={()=>open("campaign")}><Megaphone/>Crear campaña</button>
     {mode!=null && <Sheet label={options[mode][1]} close={close}>
       {mode===0 && <ProfileEditor {...props} profile={{name:"Alba Nguema",bannerUrl}}/>}

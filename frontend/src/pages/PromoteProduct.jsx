@@ -1,3 +1,5 @@
+import {MuniPayment} from "../components/Muni";
+import {muniAvailable} from "../services/api";
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetchMyPromotions, fetchPromotionConfig, requestProductPromotion } from "../services/api";
@@ -27,13 +29,15 @@ export default function PromoteProductPage({ token, myProducts }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [config, setConfig] = useState(null);
+  const [muni,setMuni]=useState(false);
   const [promos, setPromos] = useState([]);
   const load = async () => {
     if (!token) return;
     setLoading(true);
     setError("");
     try {
-      const [cfg, mine] = await Promise.all([fetchPromotionConfig(), fetchMyPromotions(token)]);
+      const [cfg, mine, enabled] = await Promise.all([fetchPromotionConfig(), fetchMyPromotions(token),muniAvailable()]);
+      setMuni(enabled);
       setConfig(cfg || null);
       setPromos(Array.isArray(mine?.promotions) ? mine.promotions : []);
     } catch (e) {
@@ -77,6 +81,7 @@ export default function PromoteProductPage({ token, myProducts }) {
                 {p.response && <p>Equipo MAQUETI: {p.response}</p>}
                 {p.endsAt && <p>Fin: {new Date(p.endsAt).toLocaleString("es-ES")}</p>}
                 {current(p)==="approved" && (p.priceCents>0 ?
+                  (p.muni || (muni && p.currency==="xaf")) ? <MuniPayment p={p} refresh={load}/> :
                   <a href={"mailto:soporte@maqueti.es?subject=Promocion%20"+p.id}>Consultar disponibilidad y pago con MAQUETI</a> : <p>Pendiente de activación gratuita</p>)}
               </div>
             </div>

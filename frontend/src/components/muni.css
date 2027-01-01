@@ -1,0 +1,11 @@
+.muni,.muni form,.muni label{display:grid;min-width:0;gap:10px}
+.muni{padding:14px 0;margin-top:12px;border-top:2px solid #008561;color:#102341;font-size:14px;overflow-wrap:anywhere;white-space:normal}
+.muni label{gap:5px;font-weight:600}
+.muni input:not([type=checkbox]){width:100%;min-width:0;box-sizing:border-box;padding:11px;border:1px solid #bbc9dc;background:white;color:#102341;font-size:16px;border-radius:8px}
+.muni label:has(input[type=checkbox]){display:flex;align-items:center}
+.muni button,.studio .muni button{background:#0055d4;color:white;padding:11px;border:0;border-radius:8px;font-weight:700;cursor:pointer;white-space:normal}
+.muni button[title],.studio .muni button[title]{padding:6px;vertical-align:middle;background:#edf4ff;color:#0055d4}
+.muni small{color:#425875;line-height:1.45;font-size:13px}
+.muni button:disabled{opacity:.55}
+.muni [role=status]{color:#923b1c}
+.inventory-item:has(.muni) .inv-info{width:100%;min-width:0}

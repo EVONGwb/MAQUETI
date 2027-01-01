@@ -56,7 +56,7 @@ const mapPromotion = (row) => ({
   id: row.id, productId: row.product_id, userId: row.user_id, promotionType: row.promotion_type, category: row.category,
   searchQuery: row.search_query, durationHours: row.duration_hours, priceCents: row.price_cents, currency: row.currency,
   status: row.ends_at && row.ends_at<=Date.now() && ["active","paused","pending_review"].includes(row.status) ? "expired" : row.status, paymentStatus: row.payment_status, startsAt: row.starts_at, endsAt: row.ends_at,
-  version: row.review_version, product: row.products, response: row.seller_response, createdAt: row.created_at, updatedAt: row.updated_at,
+  muni: row.muni_orders, version: row.review_version, product: row.products, response: row.seller_response, createdAt: row.created_at, updatedAt: row.updated_at,
 });
 const mapAd = (row) => ({
   id: row.id, name: row.name, status: row.status, placement: row.placement, startsAt: row.starts_at,
@@ -538,9 +538,29 @@ export const fetchPromotionConfig = async () => {
   fail(error, "Error cargando configuración de promociones");
   return data || defaultPromotionConfig;
 };
+export async function muniAction(p,action,fields={}){
+  const {error}=await requireSupabase().rpc("muni_payment",{p_id:p.id,p_action:action,p_version:p.version,...fields});
+  fail(error,"No se pudo actualizar el pago");
+}
+export async function muniSettings(value){
+  const settings=requireSupabase().from("global_settings");
+  const {data,error}=value?await settings.upsert({key:"muni_manual",value,updated_at:now()}).select("value").single():
+    await settings.select("value").eq("key","muni_manual").single();
+  fail(error,"No se pudo cargar Muni Dinero");
+  return data.value;
+}
+export async function muniSummary(){
+  const {data,error}=await requireSupabase().rpc("muni_summary");
+  fail(error);
+  return data;
+}
+export async function muniAvailable(){
+  const {data}=await requireSupabase().rpc("muni_available");
+  return data===true;
+}
 export const fetchMyPromotions = async () => {
   const id = await currentProfileId();
-  const { data, error } = await requireSupabase().from("product_promotions").select("*").eq("user_id", id).order("created_at", { ascending: false }).limit(200);
+  const { data, error } = await requireSupabase().from("product_promotions").select("*,muni_orders(*)").eq("user_id", id).order("created_at", { ascending: false }).limit(200);
   fail(error, "Error cargando promociones");
   return { promotions: (data || []).map(mapPromotion) };
 };
@@ -562,8 +582,9 @@ export const fetchPromotedProducts = async ({ placement, category }) => {
 };
 export const adminFetchPromotions = async (_token, options = {}) => {
   const pg = pageQuery(options);
-  let query = requireSupabase().from("product_promotions").select("*,products(title,image_url,status)", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
-  if(options.status==="expired") query=query.in("status",["active","paused","pending_review"]).lte("ends_at",now());
+  let query = requireSupabase().from("product_promotions").select("*,muni_orders(*),products(title,image_url,status)", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  if(options.status==="reported")query=query.not("muni_orders","is",null).eq("muni_orders.state","reported");
+  else if(options.status==="expired") query=query.in("status",["active","paused","pending_review"]).lte("ends_at",now());
   else if(options.status){
     query=query.eq("status",options.status);
     if(["active","paused","pending_review"].includes(options.status))query=query.or("ends_at.is.null,ends_at.gt."+now());
