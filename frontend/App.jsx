@@ -14,6 +14,8 @@ import { initialFilters, propertyTypes } from "./src/services/catalog";
 import { isRecoveryLink, requireSupabase } from "./src/services/supabase";
 import {Sheet, QuickEdit} from "./src/components/Editor";
 import "./styles/publish.css";
+const OfferDemo = lazy(()=>import("./src/pages/OfferDemo"));
+const Offers = lazy(()=>import("./src/components/Offers"));
 const FormLab = lazy(() => import("./src/pages/FormLab"));
 const AddProductView = lazy(() => import("./src/pages/Publish"));
 
@@ -304,7 +306,7 @@ function App() {
   };
 
   const activePath = location.pathname;
-  const demo = import.meta.env.DEV && ["/demo-publicar","/demo-formularios"].includes(activePath);
+  const demo = import.meta.env.DEV && ["/demo-publicar","/demo-formularios","/demo-ofertas"].includes(activePath);
   const composing = demo || (activePath === "/add" && isLogged);
   const isAdmin = Boolean(user?.isAdmin);
   const pendingProperty = propertyTypes.find(type => type.id === new URLSearchParams(location.search).get("tipo"));
@@ -385,6 +387,8 @@ function App() {
           {["/", "/unicorn", "/explore", "/favorites", "/stores"].map(path => (
             <Route key={path} path={path} element={<HomePage key={path} {...catalogProps} />} />
           ))}
+          {import.meta.env.DEV && <Route path="/demo-ofertas" element={<OfferDemo/>}/>}
+          <Route path="/offers" element={isLogged?<Offers key={user.id} userId={user.id}/>:<AuthRequiredView title="Mis ofertas" message="Inicia sesión para ver tus ofertas." onLogin={()=>openAuth()}/>}/>
           {import.meta.env.DEV && <Route path="/demo-formularios" element={<FormLab/>} />}
           {import.meta.env.DEV && <Route path="/demo-publicar" element={<AddProductView demo />} />}
           <Route path="/shop/:slug" element={<PublicStorePage favorites={favorites} toggleFavorite={toggleFavorite}/>} />

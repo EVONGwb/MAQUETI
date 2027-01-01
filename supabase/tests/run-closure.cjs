@@ -32,6 +32,8 @@ set maqueti.test_storage='mock';`);
     await db.exec(fs.readFileSync(path.join(__dirname, "muni.local.sql"), "utf8"));
     console.log("Manual payments tests passed");
     console.log("Audit and campaign cleanup tests passed");
+    await db.exec(fs.readFileSync(path.join(__dirname, "offers.local.sql"), "utf8"));
+    console.log("Offer tests passed");
     if (process.argv.includes("--marketplace")) {
       console.time("200 simulated profiles");
       await db.exec(fs.readFileSync(path.join(__dirname, "marketplace.local.sql"), "utf8"));

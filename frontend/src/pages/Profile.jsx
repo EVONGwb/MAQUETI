@@ -1,3 +1,4 @@
+import {Handshake} from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { BarChart3, Brush, Camera, Crown, Heart, LogOut, Package, Zap, ShieldCheck, Store as StoreIcon, Trash2, Pencil } from "lucide-react";
@@ -152,6 +153,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
           <Heart size={18} />
           Favoritos
         </button>
+        <button className="pf-action" type="button" onClick={()=>navigate("/offers")}><Handshake size={18}/>Mis ofertas</button>
         {user.isAdmin && <button className="pf-action" type="button" onClick={() => navigate("/admin")}>
           <ShieldCheck size={18} />
           Administración

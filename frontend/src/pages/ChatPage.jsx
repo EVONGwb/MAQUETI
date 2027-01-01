@@ -1,3 +1,5 @@
+import {OfferCard} from "../components/Offers";
+import {fetchOffers,negotiate} from "../services/api";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Image as ImageIcon, MessageCircle, Send, X } from "lucide-react";
@@ -113,6 +115,8 @@ function Conversation({ token, user, id }) {
   const [messages, setMessages] = useState([]);
   const [hasOlder, setHasOlder] = useState(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const jumped=useRef(false);
+  const [offers,setOffers] = useState(new Map());
   const [convData, setConvData] = useState(null);
   const [suggestions,toggle]=useState(false);
   const [text, setText] = useState(location.state?.draft || "");
@@ -126,12 +130,13 @@ function Conversation({ token, user, id }) {
 
   const [syncError, setSyncError] = useState("");
   const retry = useConversationSync(id, token, async () => {
-    const [{ conversation }, { messages: latest, hasMore }] = await Promise.all([
-      getConversationById(id, token), getConversationMessages(id, token),
+    const [{ conversation }, { messages: latest, hasMore }, bids] = await Promise.all([
+      getConversationById(id, token), getConversationMessages(id, token), fetchOffers(id),
     ]);
     if (![conversation.buyerId, conversation.sellerId].includes(user.id)) throw new Error();
     return () => {
       setConvData(conversation);
+      setOffers(new Map(bids.map(b=>[b.message_id,b])));
       setMessages(current => mergeMessages(current, latest));
       setHasOlder(value => value ?? Boolean(hasMore));
       setLoading(false);
@@ -144,6 +149,12 @@ function Conversation({ token, user, id }) {
   });
 
   useEffect(() => {
+    const selected=document.getElementById("oferta-"+location.state?.offer);
+    if(selected && !jumped.current){
+      jumped.current=true;
+      selected.scrollIntoView({block:"center"});
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ block: "nearest" });
   }, [messages.at(-1)?.id]);
 
@@ -207,6 +218,13 @@ function Conversation({ token, user, id }) {
     <button type="button" onClick={() => navigate("/chats")}>Volver a mensajes</button>
   </div>;
 
+  const renderBid = bid => <OfferCard key={"bid-"+bid.id} offer={bid} userId={user.id} closed={convData.status!=="open"}
+    product={{title:convData.productTitle,price:convData.productPrice,imageUrl:convData.productImageUrl,
+      userId:convData.sellerId,category:convData.productCategory,subcategory:convData.productSubcategory}}
+    act={async(action,...args)=>{
+      try {await negotiate(bid.product_id,action,bid,...args);} finally {retry();}
+    }}/>;
+  const selectedOffer = Array.from(offers.values()).find(o=>o.id===location.state?.offer);
   const isBuyer = String(convData.buyerId) === String(user?.id);
   const otherName = isBuyer ? convData.sellerName : convData.buyerName;
   const productImg = resolveImageSrc(convData.productImageUrl);
@@ -215,7 +233,7 @@ function Conversation({ token, user, id }) {
     const pathname = typeof from === "string" ? from : from?.pathname;
     const search = typeof from === "object" && from?.search ? from.search : "";
     const hash = typeof from === "object" && from?.hash ? from.hash : "";
-    const isSafeAppPath = /^\/(?:$|explore$|unicorn$|favorites$|profile$|shop\/|chats$|product\/)/.test(pathname);
+    const isSafeAppPath = /^\/(?:$|explore$|unicorn$|favorites$|offers$|profile$|shop\/|chats$|product\/)/.test(pathname);
 
     navigate(isSafeAppPath ? `${pathname}${search}${hash}` : "/chats", { replace: true });
   };
@@ -266,7 +284,10 @@ function Conversation({ token, user, id }) {
         </button>}
         {syncError && <p className="chat-notice" role="alert">{syncError} <button type="button" onClick={retry}>Reintentar</button></p>}
         <div className="chat-messages" role="log" aria-label="Mensajes">
+          {selectedOffer && !messages.some(m=>m.id===selectedOffer.message_id) && renderBid(selectedOffer)}
           {messages.map((message) => {
+            const bid=offers.get(message.id);
+            if(bid) return renderBid(bid);
             const mine = String(message.senderId) === String(user?.id);
             return (
               <div key={message.id} className={`chat-bubble-row ${mine ? "mine" : "other"}`}>

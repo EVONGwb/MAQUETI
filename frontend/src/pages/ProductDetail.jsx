@@ -1,3 +1,5 @@
+import {OfferSheet} from "../components/Offers";
+import {negotiate} from "../services/api";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Expand, Heart, ImageOff, MapPin, MessageCircle, Share2, Tag, X } from "lucide-react";
@@ -102,15 +104,17 @@ export default function ProductDetailPage({ user, scrollPositions, products, tog
     setContactMessage("");
   }, [product?.id]);
 
+  const [offerOpen,setOfferOpen] = useState(false);
   const handleContactSeller = async (offer = false) => {
     if (!user) return onRequireAuth();
     if (sending) return;
     setContactMessage("");
+    if (offer) return setOfferOpen(true);
     setSending(true);
     try {
       const data = await createOrGetConversation(product.id);
       navigate("/chats/" + data.conversation.id, {
-        state: { from: location.pathname, draft: offer ? "Hola, ¿aceptarías una oferta por " + product.title + "?" : "" }
+        state: { from: location.pathname }
       });
     } catch (e) {
       setContactMessage(e?.message || "No se pudo contactar con el vendedor");
@@ -200,7 +204,13 @@ export default function ProductDetailPage({ user, scrollPositions, products, tog
             {own ? <button className="market-primary" onClick={() => navigate("/profile")}>Gestionar mis productos</button> :
               <div className="product-contact">
                 <button className="market-primary" disabled={sending} onClick={() => handleContactSeller()}><MessageCircle size={19}/>Chatear</button>
-                <button className="offer" disabled={sending} onClick={() => handleContactSeller(true)}>Hacer oferta</button>
+                {product.reserved || product.stock===0 || product.negotiable===false ?
+                  <span>{product.reserved?"Reservado":product.stock===0?"Agotado":"Precio fijo"}</span> :
+                  <button className="offer" disabled={sending} onClick={() => handleContactSeller(true)}>Hacer oferta</button>}
+                {offerOpen && <OfferSheet product={product} close={()=>setOfferOpen(false)} submit={async(amount,note)=>{
+                  const id=await negotiate(product.id,"send",null,amount,note);
+                  navigate("/chats/"+id,{state:{from:location.pathname}});
+                }}/>}
               </div>}
             {contactMessage && <p role="alert">{contactMessage}</p>}
           </section>

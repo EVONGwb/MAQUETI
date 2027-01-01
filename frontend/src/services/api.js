@@ -30,7 +30,7 @@ const mapProduct = (row, seller) => ({
   condition: row.condition || "Como nuevo", category: row.category || "Otros", subcategory: row.subcategory || null,
   location: row.location || "", imageUrl: row.image_url || row.image_urls?.[0] || "",
   imageUrls: Array.isArray(row.image_urls) ? row.image_urls : (row.image_url ? [row.image_url] : []),
-  stock: row.stock, sku: row.sku || null, status: row.status || "published", isPromoted: false,
+  negotiable: row.negotiable !== false, reserved: !!row.reserved, stock: row.stock, sku: row.sku || null, status: row.status || "published", isPromoted: false,
   promotionType: row.promotion_type || null, promotionStart: row.promotion_start || null,
   promotionEnd: row.promotion_end || null, paymentStatus: row.payment_status || null, createdAt: row.created_at,
   sellerName: seller?.name || null, sellerAvatarUrl: seller?.avatar_url || null,
@@ -152,7 +152,27 @@ export const fetchProducts = async () => {
   const products = await productsWithSellers(data || []);
   return { products, total: products.length };
 };
-export const fetchMyProducts = async () => getProductsForUser(await currentProfileId(), true);
+export const fetchMyProducts = async () => {
+  const products = await getProductsForUser(await currentProfileId(), true);
+  const {data,error} = await requireSupabase().rpc("my_offer_limits");
+  fail(error);
+  const limits = new Map(data.map(row=>[row.product_id,row.minimum]));
+  return products.map(product=>({...product,offerMinimum:limits.get(product.id)}));
+};
+
+export const fetchOffers = conversation => allPages(()=>{
+  const query = requireSupabase().from("listing_offers")
+    .select(conversation ? "*" : "*,products(title,image_url)");
+  return conversation ? query.eq("conversation_id",Number(conversation)) : query;
+},"Error cargando ofertas");
+
+export async function negotiate(product,action,offer,amount,note) {
+  const {data,error} = await requireSupabase().rpc("negotiate", {
+    p_product:product, p_action:action, p_offer:offer?.id, p_amount:amount, p_note:note
+  });
+  fail(error);
+  return data;
+}
 export const fetchProductById = async (id) => {
   const { data, error } = await requireSupabase().from("products").select("*").eq("id", Number(id)).maybeSingle();
   fail(error, "Error cargando producto");
@@ -233,7 +253,7 @@ export const fetchPublicStores = async ({ limit = 20, offset = 0 } = {}) => {
 };
 
 const productPatch = (payload) => {
-  const keys = { title: "title", price: "price", description: "description", condition: "condition", category: "category", subcategory: "subcategory", location: "location", imageUrl: "image_url", imageUrls: "image_urls", stock: "stock", sku: "sku", status: "status" };
+  const keys = { offerInput:"offer_input", title: "title", price: "price", description: "description", condition: "condition", category: "category", subcategory: "subcategory", location: "location", imageUrl: "image_url", imageUrls: "image_urls", stock: "stock", sku: "sku", status: "status" };
   const row = {};
   for (const [source, target] of Object.entries(keys)) if (payload?.[source] !== undefined) row[target] = payload[source];
   if (row.image_urls === null) row.image_urls = [];

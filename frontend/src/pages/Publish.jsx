@@ -26,7 +26,7 @@ const subcategoryMap = {
 const cities = ["Malabo", "Bata", "Ebebiyín", "Mongomo", "Evinayong", "Niefang", "Añisok", "Aconibe", "Micomiseng", "Mbini", "Kogo", "Luba", "Baney", "Riaba", "Otra"];
 
 const icons = [Smartphone, Shirt, Sofa, House, Car, Gamepad2, Dumbbell, Baby, Sparkles, Gem, PawPrint, Wrench, Shapes];
-const empty = { files: [], title: "", price: "", condition: "Como nuevo", customCondition: "",
+const empty = { negotiable:true, minimum:"", files: [], title: "", price: "", condition: "Como nuevo", customCondition: "",
   category: "", subcategory: "", city: "", customCity: "", description: "", stock: "", sku: "" };
 const format = digits => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
@@ -110,7 +110,7 @@ function Gallery({files, change, busy, add, review, edit}) {
 function listingDraft(item) {
   const other = item.location && !cities.includes(item.location);
   const custom = item.condition && !["Nuevo","Como nuevo","Buen estado","Aceptable"].includes(item.condition);
-  return {...empty, title:item.title, price:String(euroToFcfa(item.price)),
+  return {...empty, negotiable:item.negotiable!==false, minimum:String(item.offerMinimum||""), title:item.title, price:String(euroToFcfa(item.price)),
     files:[...new Set([item.imageUrl,...(item.imageUrls || [])].filter(Boolean))],
     category:item.category,subcategory:item.subcategory || "",description:item.description || "",
     stock:String(item.stock ?? ""),sku:item.sku || "",city:other?"Otra":item.location || "",
@@ -208,7 +208,7 @@ export default function Publish({user,preset,onCreated,demo=false,item,close}) {
         imageUrls.push(uploaded.current.get(file));
       }
       working(item?"Guardando…":"Publicando…");
-      const payload = {title:data.title.trim(),price:fcfaToEuro(amount),category:data.category,
+      const payload = {offerInput:{enabled:data.negotiable!==false,minimum:Number(data.minimum)||null},title:data.title.trim(),price:fcfaToEuro(amount),category:data.category,
         subcategory:data.subcategory || null,condition,location:city || null,
         description:data.description.trim() || null, stock:stock===""?null:Number(stock),
         sku:inventory && data.sku.trim() || null,imageUrls,imageUrl:imageUrls[0] || null};
@@ -264,6 +264,15 @@ export default function Publish({user,preset,onCreated,demo=false,item,close}) {
               input.setSelectionRange(pos,pos);
             });
           }}/><b>FCFA{monthly?" / mes":""}</b></span></label>
+        <div className="pub-categories">
+          {[true,false].map(enabled=><button key={String(enabled)} type="button" aria-pressed={(data.negotiable!==false)===enabled}
+            style={(data.negotiable!==false)===enabled?{background:"#045ae8",color:"white"}:{}}
+            onClick={()=>change({negotiable:enabled})}>{enabled?"Acepto ofertas":"Precio fijo"}</button>)}
+        </div>
+        {data.negotiable!==false && <label>Mínimo privado en FCFA (opcional)
+          <input inputMode="numeric" placeholder="Sin mínimo" value={format(data.minimum||"")}
+            onChange={e=>change({minimum:e.target.value.replace(/\D/g,"").slice(0,13)})}/>
+        </label>}
         <div>Categoría</div>
         {data.category && !choosing ? <button className="pub-selected" onClick={()=>choose(true)}>
           <CategoryIcon size={20}/>{data.category}<Pencil size={16}/>

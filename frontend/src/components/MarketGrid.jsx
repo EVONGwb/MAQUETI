@@ -30,7 +30,7 @@ export default function MarketGrid({ products, favorites, toggleFavorite, contac
                 <strong>{priceLabel(product.price)}{isMonthlyRent(product) && <small className="rent-period">/ mes</small>}</strong>
                 <h3>{product.title}</h3>
                 <div className="listing-meta">
-                  {shop && product.stock != null ? <span>{product.stock === 0 ? "Agotado" : product.stock + " en stock"}</span>
+                  {product.reserved ? <span>Reservado</span> : shop && product.stock != null ? <span>{product.stock === 0 ? "Agotado" : product.stock + " en stock"}</span>
                     : product.location && <span><MapPin size={14}/>{product.location}</span>}
                   {propertyType ? <span>{propertyType.short}</span> : <span>{product.condition}</span>}
                 </div>
