@@ -1,3 +1,5 @@
+import {splitListings, zones} from "../services/promotions";
+import Advertising from "../components/Advertising";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowDownUp, ArrowRight, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Grid2X2, Heart, House, KeyRound, Plus, SearchX, SlidersHorizontal, Store, TreePine, X } from "lucide-react";
@@ -229,7 +231,7 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
     : products, [products, propertyType]);
   const filters = useMemo(() => activeCategory === "Inmuebles"
     ? { ...appliedFilters, condition: "" } : appliedFilters, [appliedFilters, activeCategory]);
-  const placement = saved || pathname === "/stores" ? "" : search ? "search" : activeCategory ? "category" : home ? "home" : "";
+  const placement = saved || pathname === "/stores" ? "" : search ? "search" : activeCategory ? "category" : home ? "home" : "boost";
   const count = [filters.city, filters.condition, filters.min || filters.max].filter(Boolean).length;
   const filtered = Boolean(search || activeCategory || count || propertyType);
   const categories = useMemo(() => {
@@ -240,20 +242,21 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
   useEffect(() => {
     let cancelled = false;
     setPromoted([]);
-    if (placement) fetchPromotedProducts({ placement, category: placement === "category" ? activeCategory : undefined })
-      .then(data => { if (!cancelled) setPromoted(data.products.map(p => p.id)); })
-      .catch(() => {});
-    return () => { cancelled = true; };
+    if (!placement) return;
+    const refresh = () => fetchPromotedProducts({ placement, category: placement === "category" ? activeCategory : undefined })
+      .then(data => { if (!cancelled) setPromoted(data); })
+      .catch(() => { if (!cancelled) setPromoted([]); });
+    refresh();
+    const timer=setInterval(refresh,60000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, [placement, activeCategory]);
 
   const results = useMemo(() => {
     if (saved) return products.filter(p => favorites.includes(p.id));
-    const list = selectProducts(scopedProducts, search, activeCategory, filters)
-      .map(p => promoted.includes(p.id) ? {...p, isPromoted: true} : p);
-    if (filters.order === "recommended") list.sort((a, b) => Number(promoted.includes(b.id)) - Number(promoted.includes(a.id)));
-    return list;
+    return selectProducts(scopedProducts, search, activeCategory, filters);
   }, [products, search, activeCategory, filters, saved, favorites, promoted, scopedProducts]);
 
+  const {featured, regular} = splitListings(results, placement ? promoted : []);
   const [visible, setVisible] = useState(30);
   const scope = JSON.stringify([search,activeCategory,filters,saved,propertyType?.id]);
   useEffect(() => setVisible(30), [scope]);
@@ -277,12 +280,20 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
     } catch (e) { setChatError(e.message); }
   };
   if (pathname === "/stores") return <main className="market-width market-main"><Stores directory/></main>;
+  const front = home && !filtered;
+  const featuredRow = !loading && featured.length > 0 && (
+    <section className="market-products" aria-label="Publicidad de vendedores">
+      <div className="market-heading"><h2>Destacados · {placement==="category" ? activeCategory : zones[placement][0]}</h2></div>
+      <MarketGrid products={featured} favorites={favorites} toggleFavorite={toggleFavorite} contact={contact} user={user}/>
+    </section>
+  );
   return (
     <main className="market-width market-main">
-      {home && !filtered && <Showcase products={results.filter(p => p.imageUrl)} publish={publish}/>}
+      {home && !filtered && <Showcase products={regular.filter(p => p.imageUrl)} publish={publish}/>}
+      {front && featuredRow}
       {home && !filtered && <PropertyHub products={products}/>}
       {!saved && <CategoryRow categories={categories} selected={activeCategory} choose={choose} seeAll={() => setDialog("categories")}/>}
-      <section className="market-products">
+      {(!front || regular.length>0 || !featured.length) && <section className="market-products">
         <div className="market-heading">
           <h2>{saved ? "Favoritos" : filtered ? "Resultados" : home ? "Para ti" : "Explorar"}</h2>
           {!saved && <div className="market-tools">
@@ -305,7 +316,8 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
           <button onClick={() => {resetCatalog(); if (propertyType) navigate("/explore", {replace: true});}}>Limpiar todo</button>
         </div>}
         {chatError && <p role="alert">{chatError}</p>}
-        {loading || results.length ? <MarketGrid products={results.slice(0,visible)} loading={loading} favorites={favorites} toggleFavorite={toggleFavorite} contact={contact} user={user}/> :
+        {!front && featuredRow}
+        {loading || results.length ? <MarketGrid products={regular.slice(0,visible)} loading={loading} favorites={favorites} toggleFavorite={toggleFavorite} contact={contact} user={user}/> :
           <div className="market-empty">
             {saved ? <Heart size={34}/> : <SearchX size={34}/>}
             <h3>{error ? "No se pudo cargar el catálogo" : saved ? "Aún no tienes favoritos" : propertyType && !scopedProducts.length ? "Aún no hay " + propertyType.label.toLowerCase() : "No hay resultados con estos filtros"}</h3>
@@ -314,9 +326,11 @@ export default function HomePage({ products, search, setSearch, activeCategory: 
               propertyType ? <button className="market-primary" type="button" onClick={() => publishProperty(propertyType)}><Plus size={18}/>Publicar el primer anuncio</button> :
               <Link className="market-more" to="/explore" onClick={resetCatalog}>Ver todos los productos <ArrowRight size={17}/></Link>}
           </div>}
-        {!loading && results.length > visible && <button className="market-more" type="button"
-          onClick={()=>setVisible(n=>n+30)}>Ver más productos ({visible} de {results.length})</button>}
-      </section>
+        {!loading && regular.length > visible && <button className="market-more" type="button"
+          onClick={()=>setVisible(n=>n+30)}>Ver más productos ({visible} de {regular.length})</button>}
+      </section>}
+      {!loading && results.length>=6 && ["home","boost"].includes(placement) &&
+        <Advertising key={placement} placement={home?"home":"explore"}/>}
       {home && !filtered && <Stores />}
       {home && <LegalLinks />}
       {dialog && <CatalogDialog mode={dialog} close={() => setDialog("")} categories={categories} choose={choose} activeCategory={activeCategory}

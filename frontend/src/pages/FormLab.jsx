@@ -12,7 +12,7 @@ const products=["Apartamento en Malabo","Cesta de mercado","Selección de regalo
   imageUrl:[bannerUrl,location.origin+"/mercado.jpg",location.origin+"/categorias.jpg"][i],
   price:[35000,12,25][i],location:"Malabo",stock:i?5:null
 }));
-const pricing={home:{durationHours:48,priceCents:300},category:{durationHours:24,priceCents:150}};
+const pricing={home:{durationHours:48,priceCents:2500,currency:"xaf"},category:{durationHours:24,priceCents:500,currency:"xaf"},search:{durationHours:24,priceCents:750,currency:"xaf"},boost:{durationHours:24,priceCents:1000,currency:"xaf"}};
 const options=[
   [UserRound,"Editar perfil","Foto, portada e identidad"],
   [Store,"Diseñar tienda","Marca, colores y productos destacados"],

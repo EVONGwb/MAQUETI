@@ -43,7 +43,7 @@ export function Back({close,error}){
     {error&&<div role="alert" className="admin-error">{error}</div>}</>
 }
 
-const labels={active:"Activo",disabled:"Desactivado",blocked:"Bloqueado",paused:"En pausa",draft:"Borrador",hidden:"Oculto",published:"Publicado",sold_out:"Agotado",archived:"Archivado",open:"Abierto",closed:"Cerrado",pending_review:"En revisión",canceled:"Cancelado",rejected:"Rechazado",home:"Inicio",search:"Búsqueda",category:"Categoría",boost:"Impulso"};
+const labels={active:"Activo",disabled:"Desactivado",blocked:"Bloqueado",paused:"En pausa",draft:"Borrador",hidden:"Oculto",published:"Publicado",sold_out:"Agotado",archived:"Archivado",open:"Abierto",closed:"Cerrado",approved:"Aprobada",expired:"Finalizada",pending_review:"En revisión",canceled:"Cancelado",rejected:"Rechazado",home:"Inicio",search:"Búsqueda",category:"Categoría",boost:"Impulso"};
 export function Status({value}){
   return <span className={"statusTag "+value}>{labels[value]||value}</span>;
 }

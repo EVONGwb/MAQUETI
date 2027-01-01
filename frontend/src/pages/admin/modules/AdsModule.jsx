@@ -2,11 +2,14 @@ import {useList,Pager,Back,Status} from "../AdminList";
 import React, { useEffect, useMemo, useState } from "react";
 import { adminCreateAd, adminDeleteAd, adminFetchAds, adminUpdateAd } from "../../../services/api.js";
 
-const safeJsonParse = (text) => {
-  const raw = String(text || "").trim();
-  if (!raw) return null;
-  return JSON.parse(raw);
-};
+import {Sponsor,validCreative,configured} from "../../../components/Advertising";
+
+function check(draft){
+  if(!draft.name.trim())throw Error("Indica el nombre de la campaña.");
+  if(draft.status==="active" && (!validCreative(draft.creative) || draft.targeting || !["home","explore"].includes(draft.placement)))
+    throw Error("Para activar, usa Inicio o Explorar, título y enlaces HTTPS válidos, sin segmentación.");
+  return draft.creative;
+}
 
 export default function AdsModule({ token }) {
   const [loading, setLoading] = useState(false);
@@ -22,8 +25,7 @@ export default function AdsModule({ token }) {
     name: "",
     status: "draft",
     placement: "home",
-    targetingJson: "",
-    creativeJson: "",
+    targeting:null, creative:{},
   };
   const [draft, setDraft] = useState(emptyDraft);
 
@@ -57,8 +59,7 @@ export default function AdsModule({ token }) {
       name: selected.name || "",
       status: selected.status || "draft",
       placement: selected.placement || "home",
-      targetingJson: selected.targeting ? JSON.stringify(selected.targeting, null, 2) : "",
-      creativeJson: selected.creative ? JSON.stringify(selected.creative, null, 2) : "",
+      targeting:selected.targeting, creative:selected.creative || {},
     });
   }, [selectedId]);
 
@@ -71,8 +72,8 @@ export default function AdsModule({ token }) {
         name: String(draft.name || "").trim(),
         status: draft.status,
         placement: draft.placement,
-        targeting: safeJsonParse(draft.targetingJson),
-        creative: safeJsonParse(draft.creativeJson),
+        targeting: draft.targeting,
+        creative: check(draft),
       };
       const res = await adminCreateAd(token, payload);
       const created = res?.ad || null;
@@ -96,8 +97,8 @@ export default function AdsModule({ token }) {
         name: String(draft.name || "").trim(),
         status: draft.status,
         placement: draft.placement,
-        targeting: safeJsonParse(draft.targetingJson),
-        creative: safeJsonParse(draft.creativeJson),
+        targeting: draft.targeting,
+        creative: check(draft),
       };
       const res = await adminUpdateAd(selected.id, token, payload);
       const updated = res?.ad || null;
@@ -137,7 +138,7 @@ export default function AdsModule({ token }) {
               <option value="draft">Borrador</option>
               <option value="active">Activo</option>
               <option value="paused">En pausa</option>
-              <option value="ended">ended</option>
+              <option value="ended">Finalizada</option>
             </select>
             <button className="secondary-btn" type="button" disabled={loading || !token} onClick={()=>load(list.page)}>
               Recargar
@@ -197,25 +198,27 @@ export default function AdsModule({ token }) {
               <option value="draft">Borrador</option>
               <option value="active">Activo</option>
               <option value="paused">En pausa</option>
-              <option value="ended">ended</option>
+              <option value="ended">Finalizada</option>
             </select>
           </div>
           <div className="admin-field">
             <div className="admin-label">Ubicación</div>
             <select value={draft.placement} onChange={(e) => setDraft((d) => ({ ...d, placement: e.target.value }))}>
               <option value="home">Inicio</option>
-              <option value="explore">explore</option>
-              <option value="store">store</option>
+              <option value="explore">Explorar</option>
+              {draft.placement==="store" && <option value="store">Tienda (anterior)</option>}
             </select>
           </div>
-          <div className="admin-field">
-            <div className="admin-label">Público objetivo (JSON)</div>
-            <textarea value={draft.targetingJson} onChange={(e) => setDraft((d) => ({ ...d, targetingJson: e.target.value }))} style={{ minHeight: 110 }} />
-          </div>
-          <div className="admin-field">
-            <div className="admin-label">Contenido del anuncio (JSON)</div>
-            <textarea value={draft.creativeJson} onChange={(e) => setDraft((d) => ({ ...d, creativeJson: e.target.value }))} style={{ minHeight: 110 }} />
-          </div>
+          {Object.entries({title:"Título público",href:"Destino · https:// o /product/…",imageUrl:"Imagen opcional · https://"}).map(([field,label])=>
+            <label key={field} className="admin-field">{label}
+              <input value={draft.creative[field] || ""} maxLength={field==="title"?90:2048}
+                onChange={e=>setDraft({...draft,creative:{...draft.creative,[field]:e.target.value}})}/>
+            </label>)}
+          <Sponsor creative={draft.creative}/>
+          <details><summary>Google AdSense · {configured?"Configurado":"Desactivado"}</summary>
+            <p>Espacio al final del catálogo, solo sin campaña local y con consentimiento. Google gestiona la selección de anuncios.</p>
+            <a href="https://adsense.google.com/" target="_blank" rel="noopener noreferrer">Abrir AdSense</a>
+          </details>
 
           {!selected ? (
             <button className="primary-btn" type="button" disabled={saving} onClick={create}>

@@ -1,7 +1,7 @@
 import {useList,Pager,Back,Status} from "../AdminList";
 import React, { useEffect, useMemo, useState } from "react";
 import { adminFetchPromotions, adminGetPromotionConfig, adminPatchPromotion, adminPatchPromotionConfig } from "../../../services/api.js";
-import { priceLabel } from "../../../services/format.js";
+import {rateLabel,rateFcfa,zones} from "../../../services/promotions";
 
 const hoursLabel = (h) => {
   const n = Number(h);
@@ -44,7 +44,11 @@ export default function PromotionsModule({ token }) {
       if(!request.receive(list))return;
       setSelectedId(null);
       setPromotions(Array.isArray(list?.promotions) ? list.promotions : []);
-      setConfig(old=>old??cfg);
+      setConfig(old=>old??{
+        limits:{boost:3,...cfg.limits},
+        pricing:Object.fromEntries(Object.entries(cfg.pricing).map(([key,plan])=>
+          [key,{...plan,priceCents:rateFcfa(plan),currency:"xaf"}]))
+      });
     } catch (e) {
       if(!request.current())return;
       setError(e?.message || "No se pudo cargar promociones");
@@ -60,17 +64,20 @@ export default function PromotionsModule({ token }) {
       setNotes("");
       return;
     }
-    setNotes(selected.notes || "");
+    setNotes("");
   }, [selectedId]);
 
   const patchOne = async (action) => {
-    if (!selected) return;
+    if (!selected || saving) return;
+    if (action === "activate" && selected.priceCents>0) {
+      const amount = rateLabel(selected);
+      if (!window.confirm("¿Has verificado el pago de " + amount + " para el producto " + selected.productId + "? Se marcará como pagado y se activará la promoción. Esta acción no cobra al cliente.")) return;
+    }
     setSaving(true);
     setError("");
     try {
-      const res = await adminPatchPromotion(token, selected.id, { action, notes: notes || null });
-      const updated = res?.promotion || null;
-      if (updated) setPromotions((prev) => prev.map((x) => (String(x.id) === String(updated.id) ? updated : x)));
+      await adminPatchPromotion(token, selected.id, { action, version:selected.version, notes: notes.trim() || null });
+      await load(list.page);
     } catch (e) {
       setError(e?.message || "No se pudo actualizar");
     } finally {
@@ -109,7 +116,9 @@ export default function PromotionsModule({ token }) {
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
               <option value="">Todos los estados</option>
               <option value="pending_review">En revisión</option>
+              <option value="approved">Aprobada</option>
               <option value="active">Activo</option>
+              <option value="expired">Finalizada</option>
               <option value="paused">En pausa</option>
               <option value="rejected">Rechazado</option>
               <option value="canceled">Cancelado</option>
@@ -118,8 +127,8 @@ export default function PromotionsModule({ token }) {
               <option value="">Todos los tipos</option>
               <option value="home">Inicio</option>
               <option value="category">Categoría</option>
-              <option value="search">Buscador</option>
-              <option value="boost">Impulso</option>
+              <option value="search">Búsqueda</option>
+              <option value="boost">Explorar</option>
             </select>
             <button className="secondary-btn" type="button" disabled={loading || !token} onClick={()=>load(list.page)}>
               Recargar
@@ -146,10 +155,10 @@ export default function PromotionsModule({ token }) {
               {promotions.map((p) => (
                 <tr tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} key={p.id} className={String(selectedId) === String(p.id) ? "active" : ""} onClick={() => setSelectedId(p.id)}>
                   <td data-label="ID">{p.id}</td>
-                  <td data-label="Producto">{p.productId}</td>
+                  <td data-label="Producto">{p.product?.title || p.productId}</td>
                   <td data-label="Usuario">{p.userId}</td>
-                  <td data-label="Tipo">{p.promotionType}</td>
-                  <td data-label="Precio">{priceLabel((Number(p.priceCents) || 0) / 100)}</td>
+                  <td data-label="Tipo"><Status value={p.promotionType}/></td>
+                  <td data-label="Precio">{rateLabel(p)}</td>
                   <td data-label="Estado"><Status value={p.status}/></td>
                 </tr>
               ))}
@@ -176,9 +185,16 @@ export default function PromotionsModule({ token }) {
           <div className="admin-muted">Selecciona una promoción.</div>
         ) : (
           <div className="admin-form">
+            <a href={"/product/"+selected.productId} target="_blank" rel="noopener noreferrer">
+              {selected.product?.image_url && <img src={selected.product.image_url} width="72" height="72" style={{objectFit:"cover",verticalAlign:"middle",marginRight:12}} alt=""/>}
+              Revisar anuncio: {selected.product?.title || selected.productId}
+            </a>
+            <Status value={selected.status}/>
+            {selected.endsAt && <span>Fin: {new Date(selected.endsAt).toLocaleString("es-ES")}</span>}
+            {selected.response && <p>{selected.response}</p>}
             <div className="admin-field">
               <div className="admin-label">Tipo</div>
-              <div className="admin-value">{selected.promotionType}</div>
+              <div className="admin-value"><Status value={selected.promotionType}/></div>
             </div>
             <div className="admin-field">
               <div className="admin-label">Duración</div>
@@ -186,7 +202,7 @@ export default function PromotionsModule({ token }) {
             </div>
             <div className="admin-field">
               <div className="admin-label">Precio</div>
-              <div className="admin-value">{priceLabel((Number(selected.priceCents) || 0) / 100)}</div>
+              <div className="admin-value">{rateLabel(selected)}</div>
             </div>
             {selected.category ? (
               <div className="admin-field">
@@ -195,22 +211,19 @@ export default function PromotionsModule({ token }) {
               </div>
             ) : null}
             <div className="admin-field">
-              <div className="admin-label">Notas</div>
-              <textarea value={notes} onChange={(e) => setNotes(e.target.value)} style={{ minHeight: 120 }} />
+              <div className="admin-label">Mensaje al vendedor · obligatorio al rechazar</div>
+              <textarea maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} style={{ minHeight: 120 }} />
             </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button className="primary-btn" type="button" disabled={saving} onClick={() => patchOne("approve")}>
-                Aprobar
-              </button>
-              <button className="secondary-btn" type="button" disabled={saving} onClick={() => patchOne("pause")}>
-                Pausar
-              </button>
-              <button className="secondary-btn" type="button" disabled={saving} onClick={() => patchOne("reject")}>
-                Rechazar
-              </button>
-              <button className="logout-btn" type="button" disabled={saving} onClick={() => patchOne("cancel")}>
-                Cancelar
-              </button>
+              {Object.entries({
+                pending_review:{approve:"Aprobar contenido",reject:"Rechazar"},
+                approved:{activate:selected.priceCents>0?"Confirmar pago y activar":"Activar gratis",cancel:"Cancelar"},
+                active:{pause:"Pausar",cancel:"Cancelar"},
+                paused:{resume:"Reanudar sin ampliar plazo",cancel:"Cancelar"}
+              }[selected.status] || {}).map(([action,label],i)=>
+                <button key={action} className={i?"secondary-btn":"primary-btn"} type="button"
+                  disabled={saving || (action==="reject" && !notes.trim())}
+                  onClick={()=>patchOne(action)}>{label}</button>)}
             </div>
           </div>
         )}
@@ -224,11 +237,11 @@ export default function PromotionsModule({ token }) {
         <form className="admin-form" onSubmit={event=>{event.preventDefault();saveConfig()}}>
           {Object.entries(pricing).map(([key,plan])=>
             <fieldset className="rate" key={key}>
-              <legend>{{home:"Inicio",category:"Categoría",search:"Buscador",boost:"Impulso"}[key]||key}</legend>
-              <strong>{priceLabel(plan.priceCents/100)}</strong>
-              <label>Precio (céntimos de euro)<input required type="number" min="0" value={plan.priceCents} onChange={e=>change(key,"priceCents",e.target.value)}/></label>
+              <legend>{{home:"Inicio",category:"Categoría",search:"Buscador",boost:"Explorar"}[key]||key}</legend>
+              <p>{zones[key]?.[1]}</p><strong>{rateLabel(plan)}</strong>
+              <label>Precio (FCFA)<input required type="number" min="0" value={plan.priceCents} onChange={e=>change(key,"priceCents",e.target.value)}/></label>
               <label>Horas<input required type="number" min="1" value={plan.durationHours} onChange={e=>change(key,"durationHours",e.target.value)}/></label>
-              {config.limits?.[key]!=null && <label>Plazas<input required type="number" min="0" value={config.limits[key]} onChange={e=>change(key,"limit",e.target.value)}/></label>}
+              {config.limits?.[key]!=null && <label>Plazas por zona<input required type="number" min="0" max="3" value={config.limits[key]} onChange={e=>change(key,"limit",e.target.value)}/></label>}
             </fieldset>)}
           <button className="primary-btn" type="submit" disabled={!config||saving||loading}>Guardar configuración</button>
           <span role="status">{notice}</span>

@@ -30,7 +30,7 @@ const mapProduct = (row, seller) => ({
   condition: row.condition || "Como nuevo", category: row.category || "Otros", subcategory: row.subcategory || null,
   location: row.location || "", imageUrl: row.image_url || row.image_urls?.[0] || "",
   imageUrls: Array.isArray(row.image_urls) ? row.image_urls : (row.image_url ? [row.image_url] : []),
-  stock: row.stock, sku: row.sku || null, status: row.status || "published", isPromoted: Boolean(row.is_promoted),
+  stock: row.stock, sku: row.sku || null, status: row.status || "published", isPromoted: false,
   promotionType: row.promotion_type || null, promotionStart: row.promotion_start || null,
   promotionEnd: row.promotion_end || null, paymentStatus: row.payment_status || null, createdAt: row.created_at,
   sellerName: seller?.name || null, sellerAvatarUrl: seller?.avatar_url || null,
@@ -55,8 +55,8 @@ const mapConversation = (row, product, buyer, seller) => ({
 const mapPromotion = (row) => ({
   id: row.id, productId: row.product_id, userId: row.user_id, promotionType: row.promotion_type, category: row.category,
   searchQuery: row.search_query, durationHours: row.duration_hours, priceCents: row.price_cents, currency: row.currency,
-  status: row.status, paymentStatus: row.payment_status, startsAt: row.starts_at, endsAt: row.ends_at,
-  notes: row.notes, createdAt: row.created_at, updatedAt: row.updated_at,
+  status: row.ends_at && row.ends_at<=Date.now() && ["active","paused","pending_review"].includes(row.status) ? "expired" : row.status, paymentStatus: row.payment_status, startsAt: row.starts_at, endsAt: row.ends_at,
+  version: row.review_version, product: row.products, response: row.seller_response, createdAt: row.created_at, updatedAt: row.updated_at,
 });
 const mapAd = (row) => ({
   id: row.id, name: row.name, status: row.status, placement: row.placement, startsAt: row.starts_at,
@@ -441,6 +441,16 @@ export const adminPatchSettings = async (_token, payload) => {
   return { settings: data || [], success: true };
 };
 
+export async function fetchCampaigns(placement){
+  const stamp=now();
+  const {data,error}=await requireSupabase().from("ad_campaigns").select("creative")
+    .eq("placement",placement).eq("status","active")
+    .or("starts_at.is.null,starts_at.lte."+stamp).or("ends_at.is.null,ends_at.gt."+stamp)
+    .is("targeting",null).limit(30);
+  fail(error,"Error cargando campañas");
+  return data.map(row=>row.creative);
+}
+
 export const adminFetchAds = async (_token, options = {}) => {
   const pg = pageQuery(options);
   let query = requireSupabase().from("ad_campaigns").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
@@ -485,8 +495,29 @@ export const adminFetchAudit = async (_token, options = {}) => {
 };
 
 const defaultPromotionConfig = {
-  pricing: { home: { priceCents: 499, durationHours: 24, currency: "eur" }, category: { priceCents: 399, durationHours: 24, currency: "eur" }, search: { priceCents: 299, durationHours: 24, currency: "eur" }, boost: { priceCents: 899, durationHours: 168, currency: "eur" } },
-  limits: { home: 3, category: 3, search: 3 },
+  pricing: {
+    "home": {
+      "priceCents": 2500,
+      "durationHours": 48,
+      "currency": "xaf"
+    },
+    "boost": {
+      "priceCents": 1000,
+      "durationHours": 24,
+      "currency": "xaf"
+    },
+    "category": {
+      "priceCents": 500,
+      "durationHours": 24,
+      "currency": "xaf"
+    },
+    "search": {
+      "priceCents": 750,
+      "durationHours": 24,
+      "currency": "xaf"
+    }
+  },
+  limits: { home: 3, category: 3, search: 3, boost: 3 },
 };
 export const fetchPromotionConfig = async () => {
   const { data, error } = await requireSupabase().rpc("get_public_promotion_config");
@@ -503,53 +534,36 @@ export const requestProductPromotion = async (_token, payload) => {
   const id = await currentProfileId();
   const config = await fetchPromotionConfig();
   const plan = config.pricing?.[payload.promotionType];
-  if (!plan) throw new Error("Tipo de promoción no válido");
+  if (!plan || plan.currency!==payload.quote?.currency || plan.priceCents!==payload.quote?.priceCents || plan.durationHours!==payload.quote?.durationHours)
+    throw new Error("La tarifa ha cambiado. Actualiza la página para revisarla.");
   const row = { product_id: Number(payload.productId), user_id: id, promotion_type: payload.promotionType, category: payload.promotionType === "category" ? payload.category : null, duration_hours: Number(plan.durationHours), price_cents: Number(plan.priceCents), currency: plan.currency || "eur", status: "pending_review", payment_status: "pending", created_at: now(), updated_at: now() };
   const { data, error } = await requireSupabase().from("product_promotions").insert(row).select("*").single();
   fail(error, "Error solicitando promoción");
   return { promotion: mapPromotion(data), message: "Solicitud de promoción creada (pendiente de aprobación)" };
 };
-export const fetchPromotedProducts = async ({ placement, category, limit = 3 } = {}) => {
-  if (!placement) return { products: [], total: 0 };
-  let query = requireSupabase().from("product_promotions").select("product_id").eq("promotion_type", placement).eq("status", "active").lte("starts_at", now()).gte("ends_at", now()).order("created_at", { ascending: false }).limit(Math.min(6, Number(limit) || 3));
-  if (category) query = query.eq("category", category);
-  const { data, error } = await query;
-  fail(error, "Error cargando productos destacados");
-  const ids = (data || []).map((row) => row.product_id);
-  if (!ids.length) return { products: [], total: 0 };
-  const { data: productRows, error: productError } = await requireSupabase().from("products").select("*").in("id", ids).eq("status", "published");
-  fail(productError, "Error cargando productos destacados");
-  const mapped = await productsWithSellers(productRows || []);
-  const byId = new Map(mapped.map((product) => [String(product.id), product]));
-  const products = ids.map((id) => byId.get(String(id))).filter(Boolean);
-  return { products, total: products.length };
+export const fetchPromotedProducts = async ({ placement, category }) => {
+  const {data,error}=await requireSupabase().rpc("live_placements",{p_placement:placement,p_category:category || null});
+  fail(error,"Error cargando destacados");
+  return data.map(row=>row.product_id);
 };
 export const adminFetchPromotions = async (_token, options = {}) => {
   const pg = pageQuery(options);
-  let query = requireSupabase().from("product_promotions").select("*", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
-  if (options.status) query = query.eq("status", options.status);
+  let query = requireSupabase().from("product_promotions").select("*,products(title,image_url,status)", { count: "exact" }).order("created_at", { ascending: false }).range(pg.from, pg.to);
+  if(options.status==="expired") query=query.in("status",["active","paused","pending_review"]).lte("ends_at",now());
+  else if(options.status){
+    query=query.eq("status",options.status);
+    if(["active","paused","pending_review"].includes(options.status))query=query.or("ends_at.is.null,ends_at.gt."+now());
+  }
   if (options.promotionType) query = query.eq("promotion_type", options.promotionType);
   const { data, count, error } = await query;
   fail(error, "Error cargando promociones");
   return { promotions: (data || []).map(mapPromotion), total: count || 0, page: pg.page, limit: pg.limit };
 };
 export const adminPatchPromotion = async (_token, id, payload) => {
-  const client = requireSupabase();
-  const { data: old, error: findError } = await client.from("product_promotions").select("*").eq("id", Number(id)).single();
-  fail(findError, "Promoción no encontrada");
-  const stamp = now();
-  const patch = { updated_at: stamp, notes: payload.notes || null };
-  if (payload.action === "approve") Object.assign(patch, { status: "active", payment_status: "paid", starts_at: stamp, ends_at: stamp + Number(old.duration_hours) * 3600000 });
-  else if (payload.action === "reject") patch.status = "rejected";
-  else if (["pause", "cancel"].includes(payload.action)) patch.status = payload.action === "pause" ? "paused" : "canceled";
-  else throw new Error("Acción de promoción no válida");
-  const { data, error } = await client.from("product_promotions").update(patch).eq("id", Number(id)).select("*").single();
-  fail(error, "Error actualizando promoción");
-  if (["approve", "pause", "cancel"].includes(payload.action)) {
-    const productData = payload.action === "approve" ? { is_promoted: true, promotion_type: old.promotion_type, promotion_start: patch.starts_at, promotion_end: patch.ends_at, payment_status: "paid" } : { is_promoted: false, promotion_type: null, promotion_start: null, promotion_end: null };
-    const { error: productError } = await client.from("products").update(productData).eq("id", old.product_id);
-    fail(productError, "Promoción actualizada pero el producto no pudo sincronizarse");
-  }
+  const {data,error}=await requireSupabase().rpc("moderate_promotion",{
+    p_id:id,p_action:payload.action,p_reason:payload.notes,p_version:payload.version
+  });
+  fail(error,"No se pudo actualizar la promoción");
   return { promotion: mapPromotion(data) };
 };
 export const adminGetPromotionConfig = async () => {

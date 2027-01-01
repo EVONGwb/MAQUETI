@@ -166,6 +166,7 @@ export default function ProfilePage({ user, myProducts, token, refreshData, onLo
         <div className="pf-section-head">
           <div>
             <div className="pf-section-title">Mis productos</div>
+            <button type="button" className="pf-mini" onClick={()=>navigate("/promote?history=1")}>Mis promociones</button>
             <div className="pf-section-sub">
               {storeActive ? "Tienda activa: puedes publicar sin límite." : `Límite Free: ${freeLimit}. Te quedan ${remaining}.`}
             </div>
