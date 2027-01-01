@@ -475,6 +475,20 @@ export const adminUpdateAd = async (id, _token, payload) => {
   fail(error, "Error actualizando publicidad");
   return { ad: mapAd(data) };
 };
+export async function cleanCampaignImages() {
+  const client=requireSupabase();
+  const pending=async()=>{
+    const {data,error}=await client.rpc("pending_campaign_images");
+    fail(error);
+    return data.map(row=>row.path);
+  };
+  const paths=await pending();
+  if(!paths.length)return;
+  const {error}=await client.storage.from("store-media").remove(paths);
+  fail(error);
+  if((await pending()).length)throw Error("Quedan imágenes pendientes.");
+}
+
 export const adminDeleteAd = async (id) => {
   const { error } = await requireSupabase().from("ad_campaigns").delete().eq("id", Number(id)).select("id").single();
   fail(error, "Error eliminando publicidad");

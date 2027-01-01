@@ -1,6 +1,6 @@
 import {useList,Pager,Status} from "../AdminList";
-import React, { useMemo, useState } from "react";
-import { adminCreateAd, adminDeleteAd, adminFetchAds, adminUpdateAd } from "../../../services/api.js";
+import React, { useMemo, useState, useEffect, useRef } from "react";
+import { cleanCampaignImages, adminCreateAd, adminDeleteAd, adminFetchAds, adminUpdateAd } from "../../../services/api.js";
 
 import {configured} from "../../../components/Advertising";
 
@@ -17,6 +17,13 @@ export default function AdsModule({ token }) {
   const selected = useMemo(() => ads.find((a) => String(a.id) === String(selectedId)) || null, [ads, selectedId]);
 
   const [notice,notify]=useState("");
+  const [pending,setPending]=useState(false);
+  const cleanup=useRef(Promise.resolve());
+  function retry(){
+    cleanup.current=cleanup.current.then(cleanCampaignImages).then(()=>setPending(false),()=>setPending(true));
+    return cleanup.current;
+  }
+  useEffect(()=>{if(token)retry();},[token]);
   const list=useList([token,statusFilter],load,selectedId);
   async function load(next=1){
     const request=list.start(next);
@@ -57,12 +64,13 @@ export default function AdsModule({ token }) {
 
   const removeOne = async () => {
     if (!selected) return;
-    const ok = window.confirm("¿Eliminar esta campaña? Esta acción no se puede deshacer.");
+    const ok = window.confirm("¿Eliminar esta campaña y su foto si no se comparte con otra campaña? Esta acción no se puede deshacer.");
     if (!ok) return;
     setSaving(true);
     setError("");
     try {
       await adminDeleteAd(selected.id, token);
+      await retry();
       setSelectedId(null);
       notify("Campaña eliminada.");
       await load(ads.length===1?Math.max(1,list.page-1):list.page);
@@ -84,6 +92,7 @@ export default function AdsModule({ token }) {
           <div className="admin-panel-title">Publicidad</div>
           <button className="primary-btn" disabled={saving||loading} onClick={()=>{notify("");setError("");setSelectedId("new");}}>Crear campaña</button>
           {notice && <span role="status">{notice}</span>}
+          {pending && <div role="alert">Limpieza de imágenes pendiente. <button className="secondary-btn" onClick={retry}>Reintentar</button></div>}
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
               <option value="">Todos los estados</option>
