@@ -1,15 +1,10 @@
-import {useList,Pager,Back,Status} from "../AdminList";
-import React, { useEffect, useMemo, useState } from "react";
+import {useList,Pager,Status} from "../AdminList";
+import React, { useMemo, useState } from "react";
 import { adminCreateAd, adminDeleteAd, adminFetchAds, adminUpdateAd } from "../../../services/api.js";
 
-import {Sponsor,validCreative,configured} from "../../../components/Advertising";
+import {configured} from "../../../components/Advertising";
 
-function check(draft){
-  if(!draft.name.trim())throw Error("Indica el nombre de la campaña.");
-  if(draft.status==="active" && (!validCreative(draft.creative) || draft.targeting || !["home","explore"].includes(draft.placement)))
-    throw Error("Para activar, usa Inicio o Explorar, título y enlaces HTTPS válidos, sin segmentación.");
-  return draft.creative;
-}
+import CampaignEditor from "./CampaignEditor";
 
 export default function AdsModule({ token }) {
   const [loading, setLoading] = useState(false);
@@ -21,14 +16,7 @@ export default function AdsModule({ token }) {
 
   const selected = useMemo(() => ads.find((a) => String(a.id) === String(selectedId)) || null, [ads, selectedId]);
 
-  const emptyDraft = {
-    name: "",
-    status: "draft",
-    placement: "home",
-    targeting:null, creative:{},
-  };
-  const [draft, setDraft] = useState(emptyDraft);
-
+  const [notice,notify]=useState("");
   const list=useList([token,statusFilter],load,selectedId);
   async function load(next=1){
     const request=list.start(next);
@@ -41,7 +29,6 @@ export default function AdsModule({ token }) {
     try {
       const data = await adminFetchAds(token, {...request.options, status: statusFilter || undefined });
       if(!request.receive(data))return;
-      setSelectedId(null);
       setAds(Array.isArray(data?.ads) ? data.ads : []);
     } catch (e) {
       if(!request.current())return;
@@ -53,62 +40,20 @@ export default function AdsModule({ token }) {
 
 
 
-  useEffect(() => {
-    if (!selected) {setDraft(emptyDraft);return;}
-    setDraft({
-      name: selected.name || "",
-      status: selected.status || "draft",
-      placement: selected.placement || "home",
-      targeting:selected.targeting, creative:selected.creative || {},
-    });
-  }, [selectedId]);
-
-  const create = async () => {
-    if (!token) return;
+  async function save(payload){
+    if(saving || !token)return;
     setSaving(true);
     setError("");
-    try {
-      const payload = {
-        name: String(draft.name || "").trim(),
-        status: draft.status,
-        placement: draft.placement,
-        targeting: draft.targeting,
-        creative: check(draft),
-      };
-      const res = await adminCreateAd(token, payload);
-      const created = res?.ad || null;
-      if (created) {
-        setAds((prev) => [created, ...prev]);
-        setSelectedId(created.id);
-      }
-    } catch (e) {
-      setError(e?.message || "No se pudo crear");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const save = async () => {
-    if (!selected) return;
-    setSaving(true);
-    setError("");
-    try {
-      const payload = {
-        name: String(draft.name || "").trim(),
-        status: draft.status,
-        placement: draft.placement,
-        targeting: draft.targeting,
-        creative: check(draft),
-      };
-      const res = await adminUpdateAd(selected.id, token, payload);
-      const updated = res?.ad || null;
-      if (updated) setAds((prev) => prev.map((x) => (String(x.id) === String(updated.id) ? updated : x)));
-    } catch (e) {
-      setError(e?.message || "No se pudo guardar");
-    } finally {
-      setSaving(false);
-    }
-  };
+    try{
+      if(selected)await adminUpdateAd(selected.id,token,payload);
+      else await adminCreateAd(token,payload);
+      notify(payload.status==="draft"?"Borrador guardado.":payload.status==="active" && payload.startsAt>Date.now()?"Campaña programada.":"Campaña guardada.");
+      setSelectedId(null);
+      if(statusFilter && statusFilter!==payload.status)setStatusFilter("");
+      else await load(selected?list.page:1);
+    }catch(e){setError(e.message||"No se pudo guardar la campaña.");}
+    finally{setSaving(false);}
+  }
 
   const removeOne = async () => {
     if (!selected) return;
@@ -118,8 +63,9 @@ export default function AdsModule({ token }) {
     setError("");
     try {
       await adminDeleteAd(selected.id, token);
-      setAds((prev) => prev.filter((x) => String(x.id) !== String(selected.id)));
       setSelectedId(null);
+      notify("Campaña eliminada.");
+      await load(ads.length===1?Math.max(1,list.page-1):list.page);
     } catch (e) {
       setError(e?.message || "No se pudo eliminar");
     } finally {
@@ -127,11 +73,17 @@ export default function AdsModule({ token }) {
     }
   };
 
+  if(selectedId)return <div ref={list.panel} tabIndex={-1}>
+    <CampaignEditor initial={selected} save={save} saving={saving} error={error} remove={removeOne}
+      close={()=>{setSelectedId(null);setError("");}}/>
+  </div>;
   return (
-    <div className="admin-split" data-detail={!!selectedId}>
+    <div className="admin-split" data-detail="false">
       <section className="admin-panel">
         <div className="admin-panel-head">
           <div className="admin-panel-title">Publicidad</div>
+          <button className="primary-btn" disabled={saving||loading} onClick={()=>{notify("");setError("");setSelectedId("new");}}>Crear campaña</button>
+          {notice && <span role="status">{notice}</span>}
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ height: 44, borderRadius: 12, padding: "0 12px" }}>
               <option value="">Todos los estados</option>
@@ -161,11 +113,11 @@ export default function AdsModule({ token }) {
             </thead>
             <tbody>
               {ads.map((a) => (
-                <tr tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} key={a.id} className={String(selectedId) === String(a.id) ? "active" : ""} onClick={() => setSelectedId(a.id)}>
+                <tr tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} key={a.id} className={String(selectedId) === String(a.id) ? "active" : ""} onClick={() => {notify("");setError("");setSelectedId(a.id)}}>
                   <td data-label="ID">{a.id}</td>
                   <td data-label="Nombre">{a.name || "—"}</td>
-                  <td data-label="Status"><Status value={a.status || "draft"}/></td>
-                  <td data-label="Placement">{a.placement || "home"}</td>
+                  <td data-label="Estado">{a.status==="active" && a.endsAt && a.endsAt<=Date.now()?"Finalizada":a.status==="active" && a.startsAt>Date.now()?"Programada":a.status==="ended"?"Finalizada":<Status value={a.status || "draft"}/>}</td>
+                  <td data-label="Ubicación">{{home:"Inicio",explore:"Explorar",store:"Tienda"}[a.placement] || "Inicio"}</td>
                 </tr>
               ))}
               {!loading && ads.length === 0 ? (
@@ -179,62 +131,11 @@ export default function AdsModule({ token }) {
           </table>
         </div>
         <Pager list={list} busy={loading||saving}/>
-      </section>
-      <section className="admin-panel" ref={list.panel} tabIndex={-1}>
-        {selectedId && <Back error={error} close={()=>setSelectedId(null)}/>}
-
-        <div className="admin-panel-head">
-          <div className="admin-panel-title">{selected ? "Editar campaña" : "Crear campaña"}</div>
-        </div>
-
-        <div className="admin-form">
-          <div className="admin-field">
-            <div className="admin-label">Nombre</div>
-            <input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Ej: Promo Home" />
-          </div>
-          <div className="admin-field">
-            <div className="admin-label">Estado</div>
-            <select value={draft.status} onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value }))}>
-              <option value="draft">Borrador</option>
-              <option value="active">Activo</option>
-              <option value="paused">En pausa</option>
-              <option value="ended">Finalizada</option>
-            </select>
-          </div>
-          <div className="admin-field">
-            <div className="admin-label">Ubicación</div>
-            <select value={draft.placement} onChange={(e) => setDraft((d) => ({ ...d, placement: e.target.value }))}>
-              <option value="home">Inicio</option>
-              <option value="explore">Explorar</option>
-              {draft.placement==="store" && <option value="store">Tienda (anterior)</option>}
-            </select>
-          </div>
-          {Object.entries({title:"Título público",href:"Destino · https:// o /product/…",imageUrl:"Imagen opcional · https://"}).map(([field,label])=>
-            <label key={field} className="admin-field">{label}
-              <input value={draft.creative[field] || ""} maxLength={field==="title"?90:2048}
-                onChange={e=>setDraft({...draft,creative:{...draft.creative,[field]:e.target.value}})}/>
-            </label>)}
-          <Sponsor creative={draft.creative}/>
           <details><summary>Google AdSense · {configured?"Configurado":"Desactivado"}</summary>
             <p>Espacio al final del catálogo, solo sin campaña local y con consentimiento. Google gestiona la selección de anuncios.</p>
             <a href="https://adsense.google.com/" target="_blank" rel="noopener noreferrer">Abrir AdSense</a>
           </details>
 
-          {!selected ? (
-            <button className="primary-btn" type="button" disabled={saving} onClick={create}>
-              {saving ? "Creando…" : "Crear"}
-            </button>
-          ) : (
-            <>
-              <button className="primary-btn" type="button" disabled={saving} onClick={save}>
-                {saving ? "Guardando…" : "Guardar"}
-              </button>
-              <button className="logout-btn" type="button" disabled={saving} onClick={removeOne}>
-                Eliminar
-              </button>
-            </>
-          )}
-        </div>
       </section>
     </div>
   );

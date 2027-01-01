@@ -1,3 +1,4 @@
+import CampaignEditor from "./admin/modules/CampaignEditor";
 import React,{useState} from "react";
 import {UserRound,Store,Package,Tags,Megaphone,ChevronRight} from "lucide-react";
 import {Sheet,ProfileEditor,QuickEdit} from "../components/Editor";
@@ -24,12 +25,14 @@ export default function FormLab(){
   const [mode,open]=useState(null);
   const close=()=>open(null);
   const props={demo:true,close,save:close};
+  if(mode==="campaign")return <CampaignEditor demo close={close} save={close}/>;
   return <main className="mq-lab">
     <strong>MAQUETI · Vista local</strong>
     <h1>Tu espacio de venta</h1>
     {options.map(([Icon,name,hint],i)=><button key={name} onClick={()=>open(i)}>
       <Icon/><span>{name}<small>{hint}</small></span><ChevronRight/>
     </button>)}
+    <button onClick={()=>open("campaign")}><Megaphone/>Crear campaña</button>
     {mode!=null && <Sheet label={options[mode][1]} close={close}>
       {mode===0 && <ProfileEditor {...props} profile={{name:"Alba Nguema",bannerUrl}}/>}
       {mode===1 && <ShopEditor {...props} products={products} store={{name:"Casa Malabo",tagline:"Diseño y hogar",logoUrl,bannerUrl}}/>}

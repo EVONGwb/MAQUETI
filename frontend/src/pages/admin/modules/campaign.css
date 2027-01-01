@@ -1,0 +1,40 @@
+.campaign{max-width:1000px;margin:auto;padding:20px;background:#fff;color:#102341;font:500 15px/1.4 system-ui;overflow-wrap:anywhere}
+.campaign *{box-sizing:border-box;min-width:0}
+.campaign :is(header,nav,.campaign-places,.campaign-custom,.campaign-colors,.campaign-caption){display:flex;align-items:center;gap:10px}
+.campaign header,.campaign nav{position:static;background:white;padding:0;width:auto;box-shadow:none;height:auto}
+.campaign h2{flex:1;margin:0;font-size:21px}
+.campaign button,.campaign input,.campaign select{border:1px solid #d6e0ea;border-radius:8px;min-height:44px;background:white;color:inherit;font:inherit;padding:9px 12px}
+.campaign button{display:flex;justify-content:center;align-items:center;gap:6px;cursor:pointer;font-weight:650}
+.campaign button:disabled{opacity:.55;cursor:default}
+.campaign button:hover:not(:disabled){border-color:#005beb}
+.campaign nav{margin:18px 0 22px;gap:2px}
+.campaign nav button{flex:1;border:0;border-bottom:3px solid #e6ecf5;border-radius:0;font-size:13px;padding:8px 0}
+.campaign nav b{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#eef3fc}
+.campaign nav button[aria-current]{color:#0056dc;border-color:currentColor}
+.campaign nav button[aria-current] b,.campaign .campaign-main{color:white;background:#0059e6}
+.campaign-layout{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+.campaign aside{background:#f2f6fa;padding:16px;border-radius:8px;position:static;width:auto}
+.campaign-caption{margin-bottom:12px;color:#425875;font-size:14px}
+.campaign fieldset,.campaign label{display:grid;gap:14px;border:0;margin:0;padding:0}
+.campaign label,.campaign-custom{gap:5px;font-weight:650;font-size:14px}
+.campaign input,.campaign select{width:100%;font-size:16px;font-weight:450}
+.campaign .campaign-custom{flex-wrap:wrap;align-items:end}
+.campaign-custom label,.campaign-places button{flex:1}
+.campaign-custom label{min-width:135px}
+.campaign .campaign-colors{gap:5px;height:44px}
+.campaign-colors button{color:white;width:32px;min-height:32px;border-radius:50%;padding:0}
+.campaign-places button[aria-pressed=true]{background:#edf5ff;border-color:#0059e6;color:#004fc9}
+.campaign-places .campaign-main{flex:2}
+.campaign p{margin:0}
+.campaign [role=alert]{color:#ab2828}
+@media(max-width:800px){.campaign{padding:12px}.campaign-layout{grid-template-columns:minmax(0,1fr);gap:16px}.campaign aside{padding:0;background:white}.campaign nav button{font-size:12px;gap:3px}.campaign nav{margin:10px 0 16px}}
+.campaign .campaign-templates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.campaign .campaign-templates button{font-size:13px;padding:8px;justify-content:flex-start}
+.campaign .campaign-templates button[aria-pressed=true]{border-color:#0059e6;background:#eef5ff}
+.campaign .campaign-places button[aria-label="Quitar imagen"]{flex:0 0 44px}
+.campaign input[hidden]{display:none}
+.campaign summary{cursor:pointer;color:#0054c8;font-size:14px}
+.campaign details label{margin-top:8px}
+.studio .campaign button.campaign-main:hover{background:#0044b8;color:white}
+.studio .campaign .campaign-colors button{color:white;padding:0;min-height:32px;height:32px;width:32px}
+.campaign{padding-bottom:90px}

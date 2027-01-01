@@ -11,15 +11,26 @@ function safeLink(value){
 export function validCreative(c){
   return typeof c?.title==="string" && c.title.trim() && safeLink(c.href) && (!c.imageUrl || safeLink(c.imageUrl));
 }
-export function Sponsor({creative:c}){
-  if(!validCreative(c))return null;
-  return <a href={c.href} target="_blank" rel="noopener noreferrer sponsored"
-    style={{display:"flex",gap:14,alignItems:"center",padding:16,background:"#edf5ff",color:"#102748",borderRadius:8,textDecoration:"none",marginBlock:24}}>
-    {c.imageUrl && <img loading="lazy" referrerPolicy="no-referrer" alt="" width="76" height="76" style={{objectFit:"cover",borderRadius:6}} src={c.imageUrl}/>}
-    <span style={{overflowWrap:"anywhere"}}><small>Publicidad</small>
-      <strong style={{display:"block",marginBlock:4}}>{c.title}</strong>
-      <span style={{color:"#0456c8"}}>Ver oferta →</span></span>
-  </a>;
+export const palettes={Azul:"#0647bf",Bosque:"#00634e",Coral:"#a93426",Noche:"#142442"};
+export const actions=["Ver oferta","Visitar tienda","Más información","Ver catálogo"];
+export function Sponsor({creative:c,preview=false,localPhoto}){
+  if(!preview && !validCreative(c))return null;
+  const image=preview && localPhoto ? localPhoto : safeLink(c.imageUrl)?c.imageUrl:null;
+  const [failed,setFailed]=useState(null);
+  const visible=image && image!==failed;
+  const Tag=preview?"div":"a";
+  const color=Object.hasOwn(palettes,c.theme)?palettes[c.theme]:palettes.Azul;
+  return <Tag {...(preview?{}:{href:c.href,target:"_blank",rel:"noopener noreferrer sponsored"})}
+    style={{display:"grid",gridTemplateColumns:visible?"minmax(0,1fr) 38%":"1fr",background:color,color:"white",borderRadius:8,textDecoration:"none",overflow:"hidden",marginBlock:preview?0:24}}>
+    <span style={{padding:16,overflowWrap:"anywhere",color:"white"}}>
+      <small style={{color:"white"}}>Publicidad</small>
+      <strong style={{display:"block",marginBlock:10,fontSize:19,lineHeight:1.2,color:"white"}}>{c.title || "Tu anuncio en MAQUETI"}</strong>
+      <span style={{display:"inline-block",background:"white",color,padding:"8px 11px",borderRadius:6,fontSize:13,fontWeight:700}}>{actions.includes(c.cta)?c.cta:actions[0]} →</span>
+    </span>
+    {visible && <img loading="lazy" referrerPolicy="no-referrer" alt="" key={image}
+      onError={()=>setFailed(image)}
+      style={{width:"100%",height:"100%",minHeight:0,objectFit:"cover",maxHeight:260}} src={image}/>}
+  </Tag>;
 }
 
 const client=import.meta.env.VITE_ADSENSE_CLIENT;
