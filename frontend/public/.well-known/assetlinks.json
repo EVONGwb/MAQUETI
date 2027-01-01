@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "es.maqueti.app.prueba",
+      "sha256_cert_fingerprints": ["AF:63:39:C0:99:84:D6:F7:36:EE:9E:08:15:68:B6:63:4E:14:90:DC:00:90:69:89:46:E6:BF:B6:B0:17:B7:53"]
+    }
+  }
+]
